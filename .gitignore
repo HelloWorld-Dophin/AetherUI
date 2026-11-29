@@ -1,4 +1,6 @@
 /cpp/build
+/cpp/build-exe
+/cpp/build-win
 /cpp/third_party
 /.trae
 *.ppm

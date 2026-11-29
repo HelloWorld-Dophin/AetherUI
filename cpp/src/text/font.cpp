@@ -115,6 +115,20 @@ int TextRenderer::add_face(const char* path) {
     return static_cast<int>(faces_.size()) - 1;
 }
 
+int TextRenderer::add_face_memory(const void* data, size_t size) {
+    if (library_ == nullptr || data == nullptr || size == 0) {
+        return -1;
+    }
+    FT_Face face = nullptr;
+    if (FT_New_Memory_Face(library_, static_cast<const FT_Byte*>(data),
+                           static_cast<FT_Long>(size), 0, &face) != 0) {
+        return -1;
+    }
+    FT_Select_Charmap(face, FT_ENCODING_UNICODE);
+    faces_.push_back(face);
+    return static_cast<int>(faces_.size()) - 1;
+}
+
 int TextRenderer::pick_face(uint32_t cp) const {
     for (size_t i = 0; i < faces_.size(); ++i) {
         if (FT_Get_Char_Index(faces_[i], cp) != 0) {
@@ -235,6 +249,7 @@ float TextRenderer::measure(const char* utf8, int face_index, float size) {
 
 TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
     TextLayout result;
+    result.italic = fmt.italic;
     if (utf8 == nullptr || faces_.empty()) {
         return result;
     }
@@ -357,10 +372,28 @@ void TextRenderer::draw(Painter& painter, const TextLayout& layout, float x, flo
     if (layout.glyphs.empty() || atlas_.empty()) {
         return;
     }
+    if (!layout.italic) {
+        for (const PlacedGlyph& g : layout.glyphs) {
+            const uint8_t* src =
+                atlas_.data() + static_cast<size_t>(g.atlas_y) * kAtlasSize + g.atlas_x;
+            painter.blit_alpha(static_cast<int>(std::lround(x + g.x)),
+                               static_cast<int>(std::lround(y + g.y)), src, g.w, g.h, kAtlasSize,
+                               color);
+        }
+        return;
+    }
+    // 合成斜体：逐行横向错位（顶端右移），不需要额外字形缓存。
+    constexpr float kSlope = 0.21f;
     for (const PlacedGlyph& g : layout.glyphs) {
-        const uint8_t* src = atlas_.data() + static_cast<size_t>(g.atlas_y) * kAtlasSize + g.atlas_x;
-        painter.blit_alpha(static_cast<int>(std::lround(x + g.x)), static_cast<int>(std::lround(y + g.y)),
-                           src, g.w, g.h, kAtlasSize, color);
+        const uint8_t* base =
+            atlas_.data() + static_cast<size_t>(g.atlas_y) * kAtlasSize + g.atlas_x;
+        const int left = static_cast<int>(std::lround(x + g.x));
+        const int top = static_cast<int>(std::lround(y + g.y));
+        for (int row = 0; row < g.h; ++row) {
+            const int dx = static_cast<int>(std::lround(kSlope * static_cast<float>(g.h - 1 - row)));
+            painter.blit_alpha(left + dx, top + row, base + static_cast<size_t>(row) * kAtlasSize,
+                               g.w, 1, kAtlasSize, color);
+        }
     }
 }
 

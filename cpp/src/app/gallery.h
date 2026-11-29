@@ -157,11 +157,21 @@ private:
     std::vector<Card> font_cards_;
     std::vector<Label> font_meta_;
     std::vector<Label> font_sample_;
+    /// 字体页下方的「标签控件」演示（字号 / 字重 / 斜体 / 颜色 / 外部字体）。
+    std::vector<Label> label_demo_;
+    Label label_demo_caption_;
+    /// 演示外部字体加载用的文件路径（构造时解析一次）。
+    std::string external_font_;
+    /// 单文件 exe 用的内置字体资源名（磁盘上找不到字体文件时回退）。
+    std::string external_font_asset_;
 
     PageHeader header_;
     Label paragraph_;
     Label note_;
     Label footer_;
+    /// 关于页的系统版本行：说明 + 取值。
+    Label about_os_caption_;
+    Label about_os_value_;
 
     int button_clicks_ = 0;
     int copied_icon_ = -1;

@@ -13,6 +13,7 @@
 #include "app/app.h"
 #include "app/gallery.h"
 #include "gfx/surface.h"
+#include "platform/embedded.h"
 #include "text/font.h"
 
 namespace {
@@ -107,6 +108,13 @@ int main(int argc, char** argv) {
                                 "NotoEmoji-Regular.ttf", "JetBrainsMono-Regular.ttf",
                                 "JetBrainsMono-SemiBold.ttf"};
     for (const char* file : font_files) {
+        // 单文件 exe 优先用编进资源的字体，其次才查磁盘。
+        aether::EmbeddedAsset embedded;
+        if (aether::embedded_asset(file, embedded)) {
+            if (text.add_face_memory(embedded.data, embedded.size) >= 0) {
+                continue;
+            }
+        }
         const std::string path = find_font(dirs, file);
         if (path.empty() || text.add_face(path.c_str()) < 0) {
             std::fprintf(stderr, "font load failed: %s\n", file);

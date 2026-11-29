@@ -50,6 +50,7 @@ add_executable(aetherui
     src/gfx/painter.cpp
     src/platform/window.cpp
     src/platform/distro.cpp
+    src/platform/embedded.cpp
     src/platform/paths.cpp
     src/platform/clipboard.cpp
     src/text/font.cpp
@@ -85,6 +86,34 @@ set(AETHERUI_ASSET_DIR "${CMAKE_INSTALL_PREFIX}/share/aetherui"
 target_compile_definitions(aetherui PRIVATE
     AETHERUI_FONT_DIR="${AETHERUI_FONT_DIR}"
     AETHERUI_ASSET_DIR="${AETHERUI_ASSET_DIR}")
+
+# ------------------------------------------------ 单文件 exe（Windows 资源打包）
+# 打开后字体以 RCDATA 编进可执行文件，运行期不需要旁边的 assets 目录。
+option(AETHERUI_BUNDLE_ASSETS "把内置资源编译进 exe（Windows 单文件）" OFF)
+if(AETHERUI_BUNDLE_ASSETS AND WIN32)
+    set(AETHERUI_BUNDLED_FONTS
+        SarasaUiSC-Regular.ttf
+        SarasaUiSC-Light.ttf
+        SarasaUiSC-SemiBold.ttf
+        NotoSansSymbols2-Regular.ttf
+        NotoEmoji-Regular.ttf
+        JetBrainsMono-Regular.ttf
+        JetBrainsMono-SemiBold.ttf)
+    set(AETHERUI_RC_LINES "// 由 CMake 生成：字体以 RCDATA 编入 exe，运行期按文件名查找。\n")
+    foreach(font ${AETHERUI_BUNDLED_FONTS})
+        set(font_path "${AETHERUI_FONT_DIR}/${font}")
+        if(NOT EXISTS "${font_path}")
+            message(FATAL_ERROR "打包字体缺失：${font_path}")
+        endif()
+        string(REPLACE "/" "\\\\" font_path_rc "${font_path}")
+        string(APPEND AETHERUI_RC_LINES "\"${font}\" RCDATA \"${font_path_rc}\"\n")
+    endforeach()
+    set(AETHERUI_RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.rc")
+    file(WRITE "${AETHERUI_RC_FILE}" "${AETHERUI_RC_LINES}")
+    target_sources(aetherui PRIVATE "${AETHERUI_RC_FILE}")
+    target_compile_definitions(aetherui PRIVATE AETHERUI_BUNDLED_ASSETS=1)
+    message(STATUS "单文件模式：字体已编入 exe")
+endif()
 
 # ------------------------------------------------------------------ 安装（打包）
 include(GNUInstallDirs)

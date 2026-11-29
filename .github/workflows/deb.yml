@@ -1,7 +1,9 @@
-name: build-deb
+name: build-packages
 
-# 网页上 Actions → build-deb → Run workflow 即可出包；
-# 推 v* tag 时额外把 deb 挂到对应 Release。
+# 网页上 Actions → build-packages → Run workflow 即可出包：
+#   deb       → aetherui_<版本>_amd64.deb（含 assets 安装到 /usr/share/aetherui）
+#   windows   → aetherui.exe（字体已编入，单文件可直接运行）
+# 推 v* tag 时两个产物都会挂到对应 Release。
 on:
   workflow_dispatch:
     inputs:
@@ -90,3 +92,64 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: build-deb/*.deb
+
+  windows-exe:
+    name: 编译 Windows 单文件 exe
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 缓存 third_party
+        id: third-party
+        uses: actions/cache@v4
+        with:
+          path: cpp/third_party
+          key: third_party-win-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+
+      - name: 获取 SDL3 与 FreeType（third_party 不入库）
+        if: steps.third-party.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          curl.exe -fsSL -o sdl3.zip `
+            "https://github.com/libsdl-org/SDL/releases/download/release-$env:SDL3_VERSION/SDL3-$env:SDL3_VERSION.tar.gz"
+          New-Item -ItemType Directory -Force cpp/third_party/SDL | Out-Null
+          tar -xzf sdl3.zip -C cpp/third_party/SDL --strip-components=1
+
+          $ftTag = "VER-" + ($env:FREETYPE_VERSION -replace '\.', '-')
+          curl.exe -fsSL -o ft.tar.gz `
+            "https://github.com/freetype/freetype/archive/refs/tags/$ftTag.tar.gz"
+          New-Item -ItemType Directory -Force cpp/third_party/freetype | Out-Null
+          tar -xzf ft.tar.gz -C cpp/third_party/freetype --strip-components=1
+
+      - name: 配置（字体编入 exe）
+        run: >
+          cmake -S cpp -B build-win
+          -DAETHERUI_BUNDLE_ASSETS=ON
+          -DAETHERUI_FONT_DIR="${{ github.workspace }}/assets/fonts"
+
+      - name: 编译 Release
+        run: cmake --build build-win --config Release --target aetherui
+
+      - name: 冒烟测试（离屏渲染一帧）
+        shell: pwsh
+        run: |
+          $exe = "build-win/Release/aetherui.exe"
+          & $exe --shot smoke.ppm dark icons
+          if (-not (Test-Path smoke.ppm) -or (Get-Item smoke.ppm).Length -eq 0) {
+            throw "离屏渲染失败"
+          }
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherui-windows
+          path: build-win/Release/aetherui.exe
+          if-no-files-found: error
+
+      - name: 推 tag 时挂到 Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build-win/Release/aetherui.exe

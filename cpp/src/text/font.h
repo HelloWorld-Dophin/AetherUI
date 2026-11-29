@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -41,6 +42,8 @@ struct TextFormat {
     float max_width = 0.0f;
     /// 0 左对齐，1 居中。
     int align = 0;
+    /// 斜体：没有斜体字形，绘制时按行错位做合成倾斜。
+    bool italic = false;
 };
 
 struct PlacedGlyph {
@@ -56,6 +59,8 @@ struct TextLayout {
     std::vector<PlacedGlyph> glyphs;
     float width = 0.0f;
     float height = 0.0f;
+    /// 绘制时是否做合成斜体（逐行横向错位）。
+    bool italic = false;
 };
 
 class TextRenderer {
@@ -69,6 +74,8 @@ public:
     bool init();
     /// 按顺序加入字体栈；下标越小优先级越高（回退顺序）。
     int add_face(const char* path);
+    /// 从内存加载字体（打包进可执行文件的资源）；内存需在整个进程内有效。
+    int add_face_memory(const void* data, size_t size);
     int face_count() const { return static_cast<int>(faces_.size()); }
 
     /// 字体基线到顶部的距离。

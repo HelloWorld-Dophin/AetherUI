@@ -121,7 +121,7 @@ struct Interaction {
 
 /// 文本排版助手：按字号 / 行高 / 换行宽度生成布局。
 TextLayout make_text(TextRenderer& text, const char* utf8, int face, float size, float line_height,
-                     float max_width = 0.0f, int align = 0);
+                     float max_width = 0.0f, int align = 0, bool italic = false);
 
 /// 单行文本的便捷绘制（返回实际宽度）。
 float draw_text(Painter& painter, TextRenderer& text, const char* utf8, int face, float size,

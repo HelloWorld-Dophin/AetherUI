@@ -9,6 +9,8 @@
 
 #include "platform/clipboard.h"
 #include "ui/icons.h"
+#include "platform/distro.h"
+#include "platform/paths.h"
 #include "ui/layout.h"
 
 namespace aether {
@@ -28,6 +30,8 @@ constexpr float kTileGap = 8.0f;
 constexpr float kFontCardHeight = 70.0f;
 constexpr float kFontCardGap = 8.0f;
 constexpr float kRowGap = 12.0f;
+/// 关于页「信息行」左侧说明列的宽度（逻辑点）。
+constexpr float kInfoLabelWidth = 88.0f;
 
 struct FontCard {
     const char* name;
@@ -302,12 +306,69 @@ void Gallery::build_widgets() {
         sample.line_height = 26.0f;
     }
 
+    // ---- 字体页：标签控件演示（字号 / 字重 / 斜体 / 颜色 / 外部字体文件）----
+    external_font_ = find_asset("fonts/JetBrainsMono-SemiBold.ttf");
+    // 单文件 exe 里没有 assets 目录，改用编进资源的同名条目。
+    if (external_font_.empty()) {
+        external_font_asset_ = "JetBrainsMono-SemiBold.ttf";
+    }
+    label_demo_caption_.text = "Label 控件：可指定字体（内嵌或外部文件）、字号、字重、斜体与颜色";
+    label_demo_caption_.style = TextStyle::Caption;
+    label_demo_caption_.role = TextRole::Secondary;
+
+    label_demo_.clear();
+    const struct {
+        const char* text;
+        float size;
+        FontWeight weight;
+        bool italic;
+        TextRole role;
+        bool external;
+    } demo_specs[] = {
+        {"Label · 14 · Regular · Primary", 14.0f, FontWeight::Regular, false, TextRole::Primary,
+         false},
+        {"Label · 20 · SemiBold · Accent", 20.0f, FontWeight::SemiBold, false, TextRole::Accent,
+         false},
+        {"Label · 16 · Light · Secondary", 16.0f, FontWeight::Light, false, TextRole::Secondary,
+         false},
+        {"Label · 18 · Italic（合成斜体）", 18.0f, FontWeight::Regular, true, TextRole::Primary,
+         false},
+        {"Label · 15 · 外部字体 JetBrains Mono", 15.0f, FontWeight::Regular, false,
+         TextRole::Primary, true},
+    };
+    for (const auto& spec : demo_specs) {
+        Label label;
+        label.text = spec.text;
+        label.size = spec.size;
+        label.weight = spec.weight;
+        label.italic = spec.italic;
+        label.role = spec.role;
+        label.style = TextStyle::Body;
+        if (spec.external) {
+            if (!external_font_.empty()) {
+                label.font_file = external_font_;
+            } else if (!external_font_asset_.empty()) {
+                label.font_asset = external_font_asset_;
+            }
+        }
+        label_demo_.push_back(label);
+    }
+
     // 主页 / 关于页正文
     paragraph_.style = TextStyle::BodyLarge;
     paragraph_.role = TextRole::Secondary;
     paragraph_.wrap = true;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Secondary;
+
+    // 关于页：系统版本行（说明用三级色，取值用主色）。
+    about_os_caption_.text = "系统版本";
+    about_os_caption_.style = TextStyle::Caption;
+    about_os_caption_.role = TextRole::Tertiary;
+    about_os_value_.text = system_version();
+    about_os_value_.style = TextStyle::Body;
+    about_os_value_.role = TextRole::Primary;
+    about_os_value_.weight = FontWeight::SemiBold;
 }
 
 void Gallery::set_viewport(float width, float height, float scale) {
@@ -594,7 +655,17 @@ float Gallery::layout_fonts(float top, float s) {
                                    font_meta_[index].rect.bottom() + 4.0f * s, 0.0f);
         y += (kFontCardHeight + kFontCardGap) * s;
     }
-    return y - kFontCardGap * s;
+    y -= kFontCardGap * s;
+
+    // 标签控件演示：说明一行，下面逐条按各自字号 / 字重 / 斜体排版。
+    y += kSectionGap * s;
+    label_demo_caption_.layout(text_, theme, s, page_x_, y, content_w_);
+    y = label_demo_caption_.rect.bottom() + kRowGap * s;
+    for (Label& label : label_demo_) {
+        label.layout(text_, theme, s, page_x_, y, 0.0f);
+        y += label.rect.h + kRowGap * s;
+    }
+    return y - kRowGap * s;
 }
 
 void Gallery::update_icon_filter() {
@@ -670,12 +741,18 @@ float Gallery::layout_about(float top, float s) {
     paragraph_.wrap = true;
     paragraph_.layout(text_, theme, s, page_x_, top, content_w_);
 
+    // 系统版本：说明固定宽度一列，取值跟在后面。
+    const float row_y = paragraph_.rect.bottom() + kSectionGap * s;
+    about_os_caption_.layout(text_, theme, s, page_x_, row_y, 0.0f);
+    about_os_value_.layout(text_, theme, s, page_x_ + kInfoLabelWidth * s, row_y, 0.0f);
+
     note_.text = "Rendering: SDL3 + self-written CPU rasterizer · C++20 · MIT License";
     note_.face = kFaceMono;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
-    note_.layout(text_, theme, s, page_x_, paragraph_.rect.bottom() + kSectionGap * s, content_w_);
+    note_.layout(text_, theme, s, page_x_,
+                 about_os_value_.rect.bottom() + kSectionGap * s, content_w_);
     return note_.rect.bottom();
 }
 
@@ -760,12 +837,18 @@ void Gallery::draw_page(const Context& ctx) {
                 font_meta_[index].draw(ctx);
                 font_sample_[index].draw(ctx);
             }
+            label_demo_caption_.draw(ctx);
+            for (const Label& label : label_demo_) {
+                label.draw(ctx);
+            }
             break;
         case Page::Icons:
             draw_icons(ctx);
             break;
         case Page::About:
             paragraph_.draw(ctx);
+            about_os_caption_.draw(ctx);
+            about_os_value_.draw(ctx);
             note_.draw(ctx);
             break;
     }

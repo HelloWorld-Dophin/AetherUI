@@ -6,6 +6,11 @@
 #include <filesystem>
 #include <string>
 
+#ifdef _WIN32
+// 只在 Windows 下需要：取真实内核版本（GetVersionEx 已被版本清单欺骗）。
+#include <windows.h>
+#endif
+
 namespace aether {
 namespace {
 
@@ -166,6 +171,95 @@ Distro detect_distro() {
 
 const char* distro_name(Distro distro) {
     return distro == Distro::Deepin ? "deepin" : "other";
+}
+
+namespace {
+
+#ifndef _WIN32
+/// 读 /etc/os-release 的某个字段（去掉包裹的引号）。
+std::string os_release_field(const char* key) {
+    FILE* file = std::fopen("/etc/os-release", "r");
+    if (file == nullptr) {
+        return std::string();
+    }
+    std::string result;
+    const size_t key_len = std::strlen(key);
+    char line[512];
+    while (std::fgets(line, sizeof line, file) != nullptr) {
+        if (std::strncmp(line, key, key_len) != 0 || line[key_len] != '=') {
+            continue;
+        }
+        std::string value = line + key_len + 1;
+        while (!value.empty() && (value.back() == '\n' || value.back() == '\r')) {
+            value.pop_back();
+        }
+        if (value.size() >= 2 && (value.front() == '"' || value.front() == '\'') &&
+            value.back() == value.front()) {
+            value = value.substr(1, value.size() - 2);
+        }
+        result = value;
+        break;
+    }
+    std::fclose(file);
+    return result;
+}
+#endif
+
+}  // namespace
+
+#ifdef _WIN32
+namespace {
+
+/// RtlGetVersion 的参数结构（避免引入 winternl.h，布局与官方一致）。
+struct OsVersionInfo {
+    unsigned long size;
+    unsigned long major;
+    unsigned long minor;
+    unsigned long build;
+    unsigned long platform;
+    wchar_t csd[128];
+};
+
+std::string windows_version() {
+    using RtlGetVersionFn = LONG(WINAPI*)(OsVersionInfo*);
+    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
+        const auto get_version =
+            reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"));
+        OsVersionInfo info{};
+        info.size = sizeof info;
+        if (get_version != nullptr && get_version(&info) == 0) {
+            // 22000 起为 Windows 11。
+            const char* name = info.build >= 22000 ? "Windows 11" : "Windows 10";
+            char buffer[64];
+            std::snprintf(buffer, sizeof buffer, " (%lu.%lu.%lu)", info.major, info.minor,
+                          info.build);
+            return std::string(name) + buffer;
+        }
+    }
+    return std::string("Windows");
+}
+
+}  // namespace
+#endif
+
+const std::string& system_version() {
+    static const std::string version = [] {
+#ifdef _WIN32
+        return windows_version();
+#else
+        std::string pretty = os_release_field("PRETTY_NAME");
+        if (!pretty.empty()) {
+            return pretty;
+        }
+        const std::string name = os_release_field("NAME");
+        const std::string id = os_release_field("VERSION_ID");
+        if (name.empty()) {
+            return std::string("未知系统");
+        }
+        return id.empty() ? name : name + " " + id;
+#endif
+    }();
+    return version;
 }
 
 }  // namespace aether

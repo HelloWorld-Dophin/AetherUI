@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace aether {
 
 enum class Distro { Other, Deepin };
@@ -17,5 +19,10 @@ Distro detect_distro();
 Distro probe_distro_uncached();
 
 const char* distro_name(Distro distro);
+
+/// 系统版本描述（首次调用后缓存）：
+/// Linux 取 `/etc/os-release` 的 `PRETTY_NAME`（缺失时回退 `NAME` + `VERSION_ID`），
+/// Windows 取内核版本并区分 Windows 10 / 11。
+const std::string& system_version();
 
 }  // namespace aether

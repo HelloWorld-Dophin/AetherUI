@@ -1,4 +1,5 @@
-﻿//! Label：按主题排版等级渲染的单行 / 自动换行文本；PageHeader 是「标题 + 说明」组合。
+﻿//! Label：可指定字体（内嵌 / 外部文件）、字号、粗细、斜体与颜色的文本控件。
+//! PageHeader 是「标题 + 说明」组合。
 
 #pragma once
 
@@ -8,18 +9,38 @@
 
 namespace aether {
 
+/// 字重：映射到字体栈里的细 / 常规 / 半粗三档。
+enum class FontWeight { Light, Regular, SemiBold };
+
+/// 水平对齐。
+enum class LabelAlign { Left, Center, Right };
+
 struct Label {
     std::string text;
-    int face = kFaceRegular;
+
+    /// 内嵌字体栈下标（kFaceXxx）；< 0 时按 `weight` 选档。
+    int face = -1;
+    /// 外部字体文件路径：非空时优先于 `face`，首次排版时加载并缓存下标。
+    std::string font_file;
+    /// 编进可执行文件的字体资源名（单文件 exe）；`font_file` 为空时生效。
+    std::string font_asset;
+    FontWeight weight = FontWeight::Regular;
+    /// 斜体（没有斜体字形，绘制时按行错位合成）。
+    bool italic = false;
+
+    /// 排版等级：只提供默认字号 / 行高，可被 `size` / `line_height` 覆盖。
     TextStyle style = TextStyle::Body;
+    /// 语义色（`color` 未指定时生效）。
     TextRole role = TextRole::Primary;
+    /// 显式颜色；alpha 为 0 时回退到 `role` 的颜色。
+    Color color{};
+
     /// 覆盖排版等级的字号 / 行高（逻辑点，> 0 时生效）。
     float size = 0.0f;
     float line_height = 0.0f;
     /// 按 `layout` 给定的宽度自动换行。
     bool wrap = false;
-    /// 在盒内水平居中（否则左对齐）。
-    bool center = false;
+    LabelAlign align = LabelAlign::Left;
 
     Rect rect;
 
@@ -27,6 +48,15 @@ struct Label {
     void layout(TextRenderer& text_renderer, const Theme& theme, float s, float x, float y,
                 float width);
     void draw(const Context& ctx) const;
+
+private:
+    /// 实际使用的字体下标（外部字体按需加载）。
+    int face_index(TextRenderer& text_renderer) const;
+    /// 实际使用的颜色。
+    Color resolved_color(const Theme& theme) const;
+
+    mutable std::string loaded_file_;
+    mutable int loaded_face_ = -1;
 };
 
 /// 页头：标题 + 一行说明。
