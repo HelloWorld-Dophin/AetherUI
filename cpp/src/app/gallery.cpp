@@ -35,9 +35,9 @@ constexpr float kInfoLabelWidth = 88.0f;
 
 // 关于页的更新日志（最新的在前）。
 const ChangelogEntry kChangelog[] = {
-    {"0.2.0", "2026-11-29", "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"},
-    {"0.1.0", "2026-11-28", "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"},
-    {"0.0.1", "2026-11-26", "首个 deb 包与 GitHub Actions 打包流程。"},
+    {"0.1.2", "2026-11-29", "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"},
+    {"0.1.1", "2026-11-28", "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"},
+    {"0.1.0", "2026-11-26", "首个 deb 包与 GitHub Actions 打包流程。"},
 };
 
 constexpr int kChangelogCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
