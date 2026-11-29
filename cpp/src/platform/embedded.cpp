@@ -1,5 +1,7 @@
 ﻿#include "platform/embedded.h"
 
+#include <string>
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -15,8 +17,16 @@ bool embedded_asset(const char* name, EmbeddedAsset& out) {
     if (module == nullptr) {
         return false;
     }
-    // 资源以文件名（含扩展名）为键，类型统一为 RCDATA。
-    const HRSRC info = FindResourceA(module, name, RT_RCDATA);
+    // 资源名比较区分大小写，而 rc.exe 会把名字转成大写（部分版本还会带上一层引号），
+    // 所以这里先按大写查，查不到再试带引号的形式。
+    std::string key;
+    for (const char* p = name; *p != '\0'; ++p) {
+        key.push_back(*p >= 'a' && *p <= 'z' ? static_cast<char>(*p - 'a' + 'A') : *p);
+    }
+    HRSRC info = FindResourceA(module, key.c_str(), RT_RCDATA);
+    if (info == nullptr) {
+        info = FindResourceA(module, ("\"" + key + "\"").c_str(), RT_RCDATA);
+    }
     if (info == nullptr) {
         return false;
     }
