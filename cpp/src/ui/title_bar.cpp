@@ -140,7 +140,7 @@ void TitleBar::draw(const Context& ctx) const {
                   ctx.dark);
     } else {
         icons::draw(painter, sparkle_icon(), bar.x + 12.0f * s, icon_y, icon_size,
-                    theme.accent_fill_default, 1.0f, icons::variant_for(ctx.dark));
+                    theme.accent_fill_default, 1.0f);
     }
     draw_text(painter, ctx.text, title.c_str(), kFaceRegular, theme.caption.size * s, caption_line,
               text_x, bar.y + (bar.h - caption_line) * 0.5f, theme.text_secondary);

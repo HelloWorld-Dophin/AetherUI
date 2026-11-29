@@ -98,6 +98,16 @@ struct Theme {
     Color toggle_track_off;
     Color toggle_disabled;
 
+    // 滑块
+    /// 未选中轨道（中性灰）。
+    Color slider_track_fill;
+    /// 已选中轨道（强调色，悬停时向 accent_fill_secondary 过渡）。
+    Color slider_track_value;
+    /// 手柄外环填充（深色主题深灰、浅色主题白色）。
+    Color slider_thumb_fill;
+    /// 禁用态的轨道与描边。
+    Color slider_disabled;
+
     // 滚动条
     Color scrollbar_thumb;
     Color scrollbar_thumb_hover;

@@ -30,7 +30,7 @@ void IconTile::draw(const Context& ctx) const {
     if (icon >= 0) {
         const float size = kIconSize * s;
         icons::draw(ctx.painter, icon, rect.x + (rect.w - size) * 0.5f, rect.y + kPadding * s,
-                    size, theme.text_primary, s, icons::variant_for(ctx.dark));
+                    size, theme.text_primary, s);
     }
     if (!name.empty()) {
         const TypeStyle& ts = type_style(theme, TextStyle::Caption);

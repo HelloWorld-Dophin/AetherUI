@@ -715,7 +715,7 @@ void TextBox::draw(const Context& ctx) const {
         }
         icons::draw(painter, right_icon, box.x + (box.w - kRightIconSize * s) * 0.5f,
                     box.y + (box.h - kRightIconSize * s) * 0.5f, kRightIconSize * s,
-                    theme.text_secondary, s, icons::variant_for(dark));
+                    theme.text_secondary, s);
     }
 }
 

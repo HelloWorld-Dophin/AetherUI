@@ -133,7 +133,7 @@ void Button::draw(const Context& ctx) const {
 
     if (icon >= 0) {
         icons::draw(painter, icon, content_x, rect.y + (rect.h - icon_width) * 0.5f, kIconSize * s,
-                    ink, s, icons::variant_for(dark));
+                    ink, s);
     }
     if (!label.empty()) {
         const float text_y = rect.y + rect.h * 0.5f - line_height * 0.5f;

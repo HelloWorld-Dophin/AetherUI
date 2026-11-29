@@ -82,6 +82,11 @@ Theme Theme::light() {
     t.toggle_track_off = color_hex(0xF9F9F9);
     t.toggle_disabled = color_rgba8(0x00, 0x00, 0x00, 0.16f);
 
+    t.slider_track_fill = color_rgba8(0x00, 0x00, 0x00, 0.44f);
+    t.slider_track_value = color_hex(0x1C5CB4);
+    t.slider_thumb_fill = color_hex(0xFFFFFF);
+    t.slider_disabled = color_rgba8(0x00, 0x00, 0x00, 0.16f);
+
     t.scrollbar_thumb = color_rgba8(0x00, 0x00, 0x00, 0.35f);
     t.scrollbar_thumb_hover = color_rgba8(0x00, 0x00, 0x00, 0.50f);
     t.scrollbar_track = color_rgba8(0x00, 0x00, 0x00, 0.0f);
@@ -159,6 +164,11 @@ Theme Theme::dark_theme() {
     t.toggle_track_on_focused = color_hex(0x7BB3D7);
     t.toggle_track_off = color_hex(0x2F2F2F);
     t.toggle_disabled = color_rgba8(0xFF, 0xFF, 0xFF, 0.16f);
+
+    t.slider_track_fill = color_rgba8(0xFF, 0xFF, 0xFF, 0.54f);
+    t.slider_track_value = color_hex(0x86C4EC);
+    t.slider_thumb_fill = color_hex(0x4A4A4A);
+    t.slider_disabled = color_rgba8(0xFF, 0xFF, 0xFF, 0.16f);
 
     t.scrollbar_thumb = color_rgba8(0xFF, 0xFF, 0xFF, 0.35f);
     t.scrollbar_thumb_hover = color_rgba8(0xFF, 0xFF, 0xFF, 0.50f);

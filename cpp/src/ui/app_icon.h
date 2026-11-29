@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "gfx/painter.h"
-#include "ui/svg.h"
 
 namespace aether {
 
@@ -22,7 +21,7 @@ public:
     explicit AppIcon(const std::string& source);
 
     bool load();
-    bool valid() const { return brand_ || builtin_ >= 0 || svg_.valid(); }
+    bool valid() const { return brand_ || builtin_ >= 0 || !svg_source_.empty(); }
     const std::string& source() const { return source_; }
 
     /// 绘制到 (x, y)（像素坐标），`size` 为逻辑边长，`scale` 为 DPI 系数。
@@ -36,11 +35,15 @@ private:
     /// 品牌图标：强调色圆角方块打底 + 白色星芒。
     void paint_brand(Painter& painter, float x, float y, float px, Color color,
                      bool dark) const;
+    /// 外部 SVG 按边长栅格化成覆盖率（结果缓存）。
+    const std::vector<uint8_t>& svg_mask(int px) const;
 
     std::string source_;
     bool brand_ = false;
     int builtin_ = -1;
-    svg::Image svg_;
+    std::string svg_source_;
+    mutable std::vector<uint8_t> mask_;
+    mutable int mask_px_ = -1;
 };
 
 }  // namespace aether

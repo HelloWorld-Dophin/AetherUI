@@ -317,7 +317,7 @@ void Dropdown::draw_panel(const Context& ctx, float top) const {
         if (item.icon >= 0) {
             icons::draw(painter, item.icon, content_x, row.y + (row.h - kIconSize * s) * 0.5f,
                         kIconSize * s, item.disabled ? theme.text_disabled : theme.text_primary,
-                        s, icons::variant_for(ctx.dark));
+                        s);
             content_x += (kIconSize + 8.0f) * s;
         }
         draw_text(painter, ctx.text, item.label.c_str(), kFaceRegular, theme.body.size * s,

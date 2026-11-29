@@ -290,8 +290,7 @@ void NavigationView::draw(const Context& ctx) const {
 
         const float icon_x = box_item.x + kIconLeftPadding * s;
         const float icon_y = box_item.y + (box_item.h - kIconSize * s) * 0.5f;
-        icons::draw(painter, item.icon, icon_x, icon_y, kIconSize * s, theme.text_primary, s,
-                    icons::variant_for(ctx.dark));
+        icons::draw(painter, item.icon, icon_x, icon_y, kIconSize * s, theme.text_primary, s);
 
         if (label_alpha > 0.001f) {
             draw_text(painter, ctx.text, item.label.c_str(), label_face, label_size, label_line,

@@ -1,6 +1,7 @@
 /cpp/build
 /cpp/build-exe
-/cpp/third_party
+/cpp/third_party/*
+!/cpp/third_party/lunasvg/
 /.trae
 *.ppm
 /.screenshots

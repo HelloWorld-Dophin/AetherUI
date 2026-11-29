@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 
 #include "gfx/surface.h"
+#include "lunasvg.h"
 #include "ui/icons.h"
 
 namespace aether {
@@ -52,6 +54,23 @@ Color brand_gradient(float t) {
     return stops[2];
 }
 
+/// 读整个文件（外部 SVG 图标）。
+bool read_file(const std::string& path, std::string& out) {
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        return false;
+    }
+    std::string text;
+    char buffer[4096];
+    size_t n = 0;
+    while ((n = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
+        text.append(buffer, n);
+    }
+    std::fclose(file);
+    out = std::move(text);
+    return !out.empty();
+}
+
 }  // namespace
 
 AppIcon::AppIcon(const std::string& source) : source_(source) { load(); }
@@ -59,7 +78,8 @@ AppIcon::AppIcon(const std::string& source) : source_(source) { load(); }
 bool AppIcon::load() {
     builtin_ = -1;
     brand_ = false;
-    svg_.clear();
+    svg_source_.clear();
+    mask_px_ = -1;
     if (source_.empty()) {
         return false;
     }
@@ -69,10 +89,35 @@ bool AppIcon::load() {
         return true;
     }
     if (ends_with_svg(source_)) {
-        return svg::Image::load(source_.c_str(), svg_);
+        return read_file(source_, svg_source_);
     }
     builtin_ = icons::index_of(source_.c_str());
     return builtin_ >= 0;
+}
+
+const std::vector<uint8_t>& AppIcon::svg_mask(int px) const {
+    if (mask_px_ == px && !mask_.empty()) {
+        return mask_;
+    }
+    mask_.assign(static_cast<size_t>(px) * px, 0);
+    mask_px_ = px;
+    auto document = lunasvg::Document::loadFromData(svg_source_.c_str(), svg_source_.size());
+    if (document == nullptr) {
+        return mask_;
+    }
+    const lunasvg::Bitmap bitmap = document->renderToBitmap(px, px);
+    if (bitmap.isNull()) {
+        return mask_;
+    }
+    const uint8_t* pixels = bitmap.data();
+    const int stride = bitmap.stride();
+    for (int y = 0; y < px; ++y) {
+        const uint8_t* row = pixels + static_cast<size_t>(y) * stride;
+        for (int x = 0; x < px; ++x) {
+            mask_[static_cast<size_t>(y) * px + x] = row[x * 4 + 3];
+        }
+    }
+    return mask_;
 }
 
 void AppIcon::paint_brand(Painter& painter, float x, float y, float px, Color color,
@@ -106,7 +151,7 @@ void AppIcon::paint_brand(Painter& painter, float x, float y, float px, Color co
     const float glyph = px * 0.62f;
     const float inset = (px - glyph) * 0.5f;
     icons::draw(painter, builtin_, x + inset, y + inset, glyph,
-                Color{1.0f, 1.0f, 1.0f, 1.0f}, 1.0f, icons::Variant::Regular);
+                Color{1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);
 }
 
 void AppIcon::draw(Painter& painter, float x, float y, float size, float scale, Color color,
@@ -119,15 +164,16 @@ void AppIcon::draw(Painter& painter, float x, float y, float size, float scale, 
         return;
     }
     if (builtin_ >= 0) {
-        icons::draw(painter, builtin_, x, y, size, color, scale, icons::variant_for(dark));
+        icons::draw(painter, builtin_, x, y, size, color, scale);
         return;
     }
-    if (!svg_.valid()) {
+    if (svg_source_.empty()) {
         return;
     }
-    Path path;
-    svg_.build(path, x, y, size * scale);
-    painter.fill_path(path, color);
+    const int px = std::max(1, static_cast<int>(std::lround(size * scale)));
+    const std::vector<uint8_t>& mask = svg_mask(px);
+    painter.blit_alpha(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
+                       mask.data(), px, px, px, color);
 }
 
 bool AppIcon::rasterize(int px, Color color, std::vector<uint32_t>& out) const {
@@ -142,11 +188,19 @@ bool AppIcon::rasterize(int px, Color color, std::vector<uint32_t>& out) const {
     if (brand_) {
         paint_brand(painter, 0.0f, 0.0f, size, color, true);
     } else if (builtin_ >= 0) {
-        icons::draw(painter, builtin_, 0.0f, 0.0f, size, color, 1.0f, icons::Variant::Regular);
+        icons::draw(painter, builtin_, 0.0f, 0.0f, size, color, 1.0f);
     } else {
-        Path path;
-        svg_.build(path, 0.0f, 0.0f, size);
-        painter.fill_path(path, color);
+        const std::vector<uint8_t>& mask = svg_mask(px);
+        out.resize(mask.size());
+        const uint32_t alpha_scale = static_cast<uint32_t>(std::lround(color.a * 255.0f));
+        const uint32_t r = static_cast<uint32_t>(std::lround(color.r * 255.0f));
+        const uint32_t g = static_cast<uint32_t>(std::lround(color.g * 255.0f));
+        const uint32_t b = static_cast<uint32_t>(std::lround(color.b * 255.0f));
+        for (size_t i = 0; i < mask.size(); ++i) {
+            const uint32_t alpha = static_cast<uint32_t>(mask[i]) * alpha_scale / 255u;
+            out[i] = alpha == 0 ? 0 : (alpha << 24) | (r << 16) | (g << 8) | b;
+        }
+        return true;
     }
 
     // 表面是预乘 alpha，SDL 的 ARGB8888 需要直通 alpha，逐像素还原。

@@ -33,6 +33,22 @@ constexpr float kRowGap = 12.0f;
 /// 关于页「信息行」左侧说明列的宽度（逻辑点）。
 constexpr float kInfoLabelWidth = 88.0f;
 
+// 滑块（WinUI 3 Slider 尺寸）。
+constexpr float kSliderLabelWidth = 120.0f;
+constexpr float kSliderTrackWidth = 320.0f;
+constexpr float kSliderRowHeight = 40.0f;
+constexpr float kSliderTrackHeight = 4.0f;
+constexpr float kSliderThumbRadius = 10.0f;
+/// 手柄内部的强调色圆点半径（直径 12）。
+constexpr float kSliderThumbDotRadius = 6.0f;
+constexpr float kSliderValueGap = 16.0f;
+constexpr float kSliderHoverDuration = 0.167f;
+/// 键盘没有指定步进时的默认增量。
+constexpr float kSliderKeyStep = 0.05f;
+/// 圆点尺寸动画：一次补间完成放大 / 缩小，带轻微过冲，比两段叠加更顺。
+constexpr float kSliderDotDuration = 0.2f;
+constexpr CubicBezier kSliderDotCurve{0.32f, 1.28f, 0.36f, 1.0f};
+
 struct FontCard {
     const char* name;
     const char* family;
@@ -97,6 +113,7 @@ void Gallery::build_widgets() {
     icon_control_button_ = icons::index_of("CONTROL_BUTTON");
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
+    icon_slider_ = icons::index_of("FILTER");
     icon_text_font_ = icons::index_of("TEXT_FONT");
     icon_grid_ = icons::index_of("GRID");
     icon_info_ = icons::index_of("INFO");
@@ -105,25 +122,26 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：7 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：8 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[8] = {
+    } nav_specs[9] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
         {"按钮", icon_control_button_}, {"下拉框", icon_chevron_down_},
-        {"开关", icon_toggle_},         {"字体", icon_text_font_},
-        {"图标", icon_grid_},           {"关于", icon_info_},
+        {"开关", icon_toggle_},         {"滑块", icon_slider_},
+        {"字体", icon_text_font_},      {"图标", icon_grid_},
+        {"关于", icon_info_},
     };
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 8; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[7].label;
-    about.icon = nav_specs[7].icon;
+    about.label = nav_specs[8].label;
+    about.icon = nav_specs[8].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -238,7 +256,7 @@ void Gallery::build_widgets() {
 
     // ---- 图标页：图标卡片（右下角为复制按钮）----
     icon_tiles_.clear();
-    icon_tiles_.resize(static_cast<size_t>(icons::kIconEntryCount));
+    icon_tiles_.resize(static_cast<size_t>(icons::kIconSourceCount));
     for (size_t i = 0; i < icon_tiles_.size(); ++i) {
         IconTile& tile = icon_tiles_[i];
         tile.icon = static_cast<int>(i);
@@ -266,6 +284,26 @@ void Gallery::build_widgets() {
     toggles_[1].label = "禁用状态";
     toggles_[1].set_default_on(true);
     toggles_[1].disabled = true;
+
+    // ---- 滑块：四种状态，视觉与交互先在 demo 里 ----
+    sliders_.assign(4, SliderDemo{});
+    sliders_[0].label = "默认";
+    sliders_[0].value = 0.4f;
+    sliders_[1].label = "显示当前值";
+    sliders_[1].value = 0.65f;
+    sliders_[1].show_value = true;
+    sliders_[2].label = "步进 10%";
+    sliders_[2].value = 0.3f;
+    sliders_[2].step = 0.1f;
+    sliders_[2].show_value = true;
+    sliders_[3].label = "禁用";
+    sliders_[3].value = 0.5f;
+    sliders_[3].show_value = true;
+    sliders_[3].disabled = true;
+    for (SliderDemo& slider : sliders_) {
+        slider.position.snap(slider.value);
+        slider.dot.snap(kSliderThumbDotRadius);
+    }
 
     // ---- 标题栏 ----
     title_bar_.corner_radius = 0.0f;
@@ -382,6 +420,9 @@ void Gallery::set_page(Page page, double now) {
     nav_.set_selected(static_cast<int>(page), now, scale_);
     close_panels(now);
     focus_.clear();
+    slider_active_ = -1;
+    slider_focus_ = -1;
+    slider_focus_visible_ = false;
     // 换页从顶部开始看。
     page_scroll_.bar.set_value(0.0);
     page_content_h_ = 0.0f;
@@ -494,6 +535,9 @@ void Gallery::layout(double now) {
             break;
         case Page::Toggle:
             content_bottom = layout_toggle(top, s);
+            break;
+        case Page::Slider:
+            content_bottom = layout_slider(top, s);
             break;
         case Page::Fonts:
             content_bottom = layout_fonts(top, s);
@@ -643,6 +687,27 @@ float Gallery::layout_toggle(float top, float s) {
     return y;
 }
 
+float Gallery::layout_slider(float top, float s) {
+    const Theme& theme = themes_.theme();
+    float y = top;
+    const float track_x = page_x_ + kSliderLabelWidth * s;
+    const float track_h = kSliderThumbRadius * 2.0f * s;
+    for (SliderDemo& slider : sliders_) {
+        slider.row = Rect{page_x_, y, content_w_, kSliderRowHeight * s};
+        slider.track = Rect{track_x, y + (slider.row.h - track_h) * 0.5f, kSliderTrackWidth * s,
+                            track_h};
+        y += slider.row.h + kRowGap * s;
+    }
+
+    note_.text = "点击轨道直接跳转，拖动滑块连续调节；方向键 ±5%，Home / End 直达两端。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
+}
+
 float Gallery::layout_fonts(float top, float s) {
     const Theme& theme = themes_.theme();
     float y = top;
@@ -671,7 +736,7 @@ float Gallery::layout_fonts(float top, float s) {
 void Gallery::update_icon_filter() {
     const std::string needle = to_lower_ascii(icon_search_.text);
     icon_matches_.clear();
-    for (int i = 0; i < icons::kIconEntryCount; ++i) {
+    for (int i = 0; i < icons::kIconSourceCount; ++i) {
         if (name_contains(icons::name_of(i), needle)) {
             icon_matches_.push_back(i);
         }
@@ -830,6 +895,10 @@ void Gallery::draw_page(const Context& ctx) {
                 toggle.draw(ctx);
             }
             break;
+        case Page::Slider:
+            draw_sliders(ctx);
+            note_.draw(ctx);
+            break;
         case Page::Fonts:
             for (int i = 0; i < kFontCardCount; ++i) {
                 const size_t index = static_cast<size_t>(i);
@@ -870,6 +939,166 @@ void Gallery::draw_icons(const Context& ctx) {
     icons_view_.draw_bar(ctx);
 }
 
+void Gallery::draw_sliders(const Context& ctx) const {
+    const Theme& theme = ctx.theme;
+    const float s = ctx.s;
+    const double now = ctx.now;
+    Painter& painter = ctx.painter;
+
+    const float track_h = kSliderTrackHeight * s;
+    const float track_radius = track_h * 0.5f;
+    const float thumb_radius = kSliderThumbRadius * s;
+    const float label_size = theme.body.size * s;
+    const float label_line = theme.body.line_height * s;
+    const float value_size = theme.caption.size * s;
+    const float value_line = theme.caption.line_height * s;
+    const float value_x =
+        page_x_ + (kSliderLabelWidth + kSliderTrackWidth + kSliderValueGap) * s;
+
+    for (size_t i = 0; i < sliders_.size(); ++i) {
+        const SliderDemo& slider = sliders_[i];
+        const float value = slider.position.value(now, kSliderHoverDuration, theme.easing);
+        const float cy = slider.track.y + slider.track.h * 0.5f;
+        const float center_x = slider.track.x + slider.track.w * value;
+        const float opacity = slider.disabled ? 0.55f : 1.0f;
+
+        // 轨道：整条中性灰，已选中段覆盖强调色。
+        const Rect rail{slider.track.x, cy - track_h * 0.5f, slider.track.w, track_h};
+        const Color rail_color = slider.disabled ? theme.slider_disabled
+                                                 : with_alpha(theme.slider_track_fill,
+                                                              theme.slider_track_fill.a * opacity);
+        painter.fill_round_rect(rail, track_radius, rail_color);
+        const Color value_fill =
+            slider.disabled ? theme.slider_disabled : theme.slider_track_value;
+        if (center_x - rail.x > 0.5f) {
+            const Rect filled{rail.x, rail.y, center_x - rail.x, rail.h};
+            painter.fill_round_rect(filled, track_radius, with_alpha(value_fill, opacity));
+        }
+
+        // 手柄：外圈细阴影 + 外环（深色主题深灰 / 浅色主题白色）+ 内部 token 色圆点。
+        // 悬停 / 按下时外环与阴影都不动，只有中央圆点变大。
+        const Rect thumb{center_x - thumb_radius, cy - thumb_radius, thumb_radius * 2.0f,
+                         thumb_radius * 2.0f};
+        painter.draw_shadow(thumb, thumb_radius,
+                            with_alpha(theme.shadow_control_rest.color,
+                                       theme.shadow_control_rest.color.a * opacity),
+                            theme.shadow_control_rest.sigma() * s,
+                            theme.shadow_control_rest.dx * s,
+                            theme.shadow_control_rest.dy * s);
+        painter.fill_round_rect(thumb, thumb_radius,
+                                with_alpha(theme.slider_thumb_fill, opacity));
+        // 悬停放大到 14、按下缩到 10（一次补间完成，带轻微过冲）。
+        const float dot_radius = slider.dot.value(now, kSliderDotDuration, kSliderDotCurve) * s;
+        painter.fill_circle(center_x, cy, dot_radius, with_alpha(value_fill, opacity));
+
+        // 左侧说明 + 右侧数值。
+        const Color label_ink = slider.disabled ? theme.text_disabled : theme.text_primary;
+        draw_text(painter, ctx.text, slider.label.c_str(), kFaceRegular, label_size, label_line,
+                  slider.row.x, cy - label_line * 0.5f, label_ink);
+        if (slider.show_value) {
+            const std::string text =
+                std::to_string(static_cast<int>(std::lround(value * 100.0f))) + "%";
+            draw_text(painter, ctx.text, text.c_str(), kFaceRegular, value_size, value_line,
+                      value_x, cy - value_line * 0.5f,
+                      slider.disabled ? theme.text_disabled : theme.text_secondary);
+        }
+
+        // 键盘焦点：只有键盘操作过才画 2px 圆角框。
+        if (!slider.disabled && slider_focus_visible_ && slider_focus_ == static_cast<int>(i)) {
+            const Rect focus{slider.track.x - 12.0f * s, cy - 12.0f * s,
+                             slider.track.w + 24.0f * s, 24.0f * s};
+            painter.stroke_round_rect(focus, theme.radius_small * s,
+                                      theme.focus_thickness * s, theme.focus_stroke_outer);
+        }
+    }
+}
+
+bool Gallery::slider_hit(const SliderDemo& slider, float x, float y) const {
+    // 命中区域比行高再放宽一圈，指针轻微漂移时不至于立刻丢掉悬停态。
+    const float pad_x = 12.0f * scale_;
+    const float pad_y = 10.0f * scale_;
+    const Rect area{slider.track.x - pad_x, slider.row.y - pad_y,
+                    slider.track.w + pad_x * 2.0f, slider.row.h + pad_y * 2.0f};
+    return area.contains(x, y);
+}
+
+void Gallery::slider_track_pointer(int index, float x) {
+    SliderDemo& slider = sliders_[static_cast<size_t>(index)];
+    float value =
+        std::clamp((x - slider.track.x) / std::max(slider.track.w, 1.0f), 0.0f, 1.0f);
+    // 有步进时拖动过程就逐格跳，而不是松手才吸附。
+    if (slider.step > 0.0f) {
+        value = std::clamp(std::round(value / slider.step) * slider.step, 0.0f, 1.0f);
+    }
+    slider.value = value;
+    slider.position.snap(value);
+}
+
+void Gallery::refresh_slider_dot(size_t index, double now) {
+    SliderDemo& slider = sliders_[index];
+    float radius = kSliderThumbDotRadius;
+    if (slider.hovered) {
+        radius += 1.0f;
+    }
+    if (slider_active_ == static_cast<int>(index)) {
+        // 按下时缩小（直径 10）。
+        radius = 5.0f;
+    }
+    slider.dot.retarget(radius, now, kSliderDotDuration, kSliderDotCurve);
+}
+
+bool Gallery::handle_slider_event(const Event& event, const UiContext& ui) {
+    if (event.type == Event::Type::MouseMove) {
+        for (size_t i = 0; i < sliders_.size(); ++i) {
+            SliderDemo& slider = sliders_[i];
+            // 拖动中始终保持悬停态：指针拖到轨道两端外时圆点不会缩回去。
+            const bool inside = !slider.disabled && (slider_active_ == static_cast<int>(i) ||
+                                                     slider_hit(slider, event.x, event.y));
+            if (slider.hovered == inside) {
+                continue;
+            }
+            slider.hovered = inside;
+            refresh_slider_dot(i, ui.now);
+        }
+        if (slider_active_ >= 0) {
+            slider_track_pointer(slider_active_, event.x);
+            return true;
+        }
+        return false;
+    }
+
+    if (event.type == Event::Type::MouseDown && event.key == 1) {
+        int hit = -1;
+        for (size_t i = 0; i < sliders_.size(); ++i) {
+            if (!sliders_[i].disabled && slider_hit(sliders_[i], event.x, event.y)) {
+                hit = static_cast<int>(i);
+                break;
+            }
+        }
+        slider_focus_ = hit;
+        // 鼠标点击不显示键盘焦点框。
+        slider_focus_visible_ = false;
+        if (hit < 0) {
+            return false;
+        }
+        slider_active_ = hit;
+        sliders_[static_cast<size_t>(hit)].hovered = true;
+        refresh_slider_dot(static_cast<size_t>(hit), ui.now);
+        slider_track_pointer(hit, event.x);
+        return true;
+    }
+
+    if (event.type == Event::Type::MouseUp && event.key == 1 && slider_active_ >= 0) {
+        const int index = slider_active_;
+        slider_active_ = -1;
+        // 松手瞬间不重判悬停：指针通常还在滑块附近，保持悬停态回到 14，
+        // 之后由 MouseMove 按真实位置修正，避免"松手就缩小"。
+        refresh_slider_dot(static_cast<size_t>(index), ui.now);
+        return true;
+    }
+    return false;
+}
+
 std::string Gallery::page_title() const {
     switch (page_) {
         case Page::Home:
@@ -882,6 +1111,8 @@ std::string Gallery::page_title() const {
             return "下拉框";
         case Page::Toggle:
             return "开关";
+        case Page::Slider:
+            return "滑块";
         case Page::Fonts:
             return "字体";
         case Page::Icons:
@@ -907,15 +1138,18 @@ std::string Gallery::page_caption() const {
         case Page::Toggle:
             return "ToggleSwitch · 点击切换 · 按住滑块拖拽实时跟随，松开后按轨道中点吸附 · 拖拽放大 "
                    "/ 回弹 · 禁用态不可交互";
+        case Page::Slider:
+            return "Slider · 轨道 4 / 圆角 2 · 滑块直径 20 · 悬停与按下扩散 · 点击跳转 / 拖拽跟随 / "
+                   "方向键 / 步进吸附";
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
         case Page::Icons: {
             if (!icon_search_.text.empty()) {
                 return "Icons · 搜索「" + icon_search_.text + "」命中 " +
                        std::to_string(icon_matches_.size()) + " / " +
-                       std::to_string(icons::kIconEntryCount) + " 个图标";
+                       std::to_string(icons::kIconSourceCount) + " 个图标";
             }
-            std::string caption = "Icons · 内置 " + std::to_string(icons::kIconEntryCount) +
+            std::string caption = "Icons · 内置 " + std::to_string(icons::kIconSourceCount) +
                                   " 个图标（icons::ALL 可直接遍历扩展）· ";
             if (copied_icon_ >= 0) {
                 caption += std::string("已复制：") + icons::name_of(copied_icon_);
@@ -969,6 +1203,44 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
     }
     focus_.handle_event(event, ui);
 
+    // 滑块页：方向键调整当前焦点滑块（Home / End 直达两端）。
+    if (page_ == Page::Slider && slider_focus_ >= 0 && event.type == Event::Type::KeyDown) {
+        SliderDemo& slider = sliders_[static_cast<size_t>(slider_focus_)];
+        const float step = slider.step > 0.0f ? slider.step : kSliderKeyStep;
+        float target = slider.value;
+        bool handled = true;
+        switch (event.key) {
+            case SDLK_LEFT:
+            case SDLK_DOWN:
+                target -= step;
+                break;
+            case SDLK_RIGHT:
+            case SDLK_UP:
+                target += step;
+                break;
+            case SDLK_HOME:
+                target = 0.0f;
+                break;
+            case SDLK_END:
+                target = 1.0f;
+                break;
+            default:
+                handled = false;
+                break;
+        }
+        if (handled) {
+            target = std::clamp(target, 0.0f, 1.0f);
+            if (slider.step > 0.0f) {
+                target = std::clamp(std::round(target / step) * step, 0.0f, 1.0f);
+            }
+            slider.value = target;
+            slider.position.retarget(target, now, kSliderHoverDuration, ui.theme.easing);
+            // 键盘操作才显示焦点框。
+            slider_focus_visible_ = true;
+            return;
+        }
+    }
+
     if (is_pointer_event(event) && page_ != Page::Icons) {
         // 内容区滚动条先拿事件：滚轮被吃掉或正在拖动的滑块都要截住。
         const bool used = page_scroll_.handle_event(event, ui);
@@ -987,6 +1259,9 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 break;
             case Page::Toggle:
                 forward_events(toggles_, event, ui);
+                break;
+            case Page::Slider:
+                handle_slider_event(event, ui);
                 break;
             case Page::Icons:
                 icon_search_.handle_event(event, ui);

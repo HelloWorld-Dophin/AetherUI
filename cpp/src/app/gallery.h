@@ -1,7 +1,7 @@
 ﻿//! Gallery：八个页面的演示窗口。
 //!
 //! 左侧 NavigationView + 自绘 TitleBar + 右上角主题下拉框；
-//! 页面：主页 / 输入框 / 按钮 / 下拉框 / 开关 / 字体 / 图标 / 关于。
+//! 页面：主页 / 输入框 / 按钮 / 下拉框 / 开关 / 滑块 / 字体 / 图标 / 关于。
 //! 本文件只做「组合 + 调用控件」：命中测试、事件分发、焦点、滚动、主题
 //! 全部由 ui 层的控件自己完成。
 
@@ -28,7 +28,28 @@
 
 namespace aether {
 
-enum class Page { Home, TextBox, Button, Dropdown, Toggle, Fonts, Icons, About };
+enum class Page { Home, TextBox, Button, Dropdown, Toggle, Slider, Fonts, Icons, About };
+
+/// 滑块演示数据：视觉与交互先放在 demo 里验证，暂不抽成通用控件。
+struct SliderDemo {
+    std::string label;
+    /// 当前值 0..1。
+    float value = 0.0f;
+    /// 0 表示连续；大于 0 时松手与方向键按该步进吸附。
+    float step = 0.0f;
+    bool disabled = false;
+    /// 是否在右侧显示百分比。
+    bool show_value = false;
+    /// 整行（左侧说明 + 轨道 + 右侧数值）。
+    Rect row;
+    /// 轨道矩形：宽即滑块可移动范围，两端各含半个滑块直径。
+    Rect track;
+    bool hovered = false;
+    /// 滑块位置的补间动画。
+    Anim position;
+    /// 中央圆点半径的补间动画（静止 6 / 悬停 7 / 按下 5）。
+    Anim dot;
+};
 
 class Gallery {
 public:
@@ -105,6 +126,7 @@ private:
     float layout_button(float top, float s);
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
+    float layout_slider(float top, float s);
     float layout_fonts(float top, float s);
     float layout_icons(float top, float s);
     float layout_about(float top, float s);
@@ -114,6 +136,17 @@ private:
     // ---- 绘制 ----
     void draw_page(const Context& ctx);
     void draw_icons(const Context& ctx);
+    void draw_sliders(const Context& ctx) const;
+
+    // ---- 滑块交互 ----
+    /// 命中测试：轨道左右各外扩 12 逻辑点、整行高度。
+    bool slider_hit(const SliderDemo& slider, float x, float y) const;
+    /// 指针 x → 值（拖拽与点击轨道共用）。
+    void slider_track_pointer(int index, float x);
+    /// 按悬停 / 按下状态重设圆点半径的目标值。
+    void refresh_slider_dot(size_t index, double now);
+
+    bool handle_slider_event(const Event& event, const UiContext& ui);
 
     std::string page_title() const;
     std::string page_caption() const;
@@ -141,6 +174,15 @@ private:
     std::vector<Button> buttons_;
     std::vector<IconTile> icon_tiles_;
     ToggleSwitch toggles_[2];
+
+    /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
+    std::vector<SliderDemo> sliders_;
+    /// 正在拖拽的滑块，-1 表示没有。
+    int slider_active_ = -1;
+    /// 键盘焦点所在的滑块，-1 表示没有。
+    int slider_focus_ = -1;
+    /// 是否用键盘操作过（只有键盘焦点才画焦点框，鼠标点击不画）。
+    bool slider_focus_visible_ = false;
 
     /// 图标页搜索框（右侧为内嵌放大镜），按名称过滤图标卡片。
     TextBox icon_search_;
@@ -190,6 +232,7 @@ private:
     int icon_control_button_ = -1;
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;
+    int icon_slider_ = -1;
     int icon_text_font_ = -1;
     int icon_grid_ = -1;
     int icon_info_ = -1;

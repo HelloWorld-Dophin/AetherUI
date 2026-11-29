@@ -32,6 +32,20 @@ set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
 set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/freetype EXCLUDE_FROM_ALL)
 
+# ------------------------------------------------------------- lunasvg（静态）
+# SVG 解析 + 光栅化：图标与外部 .svg 图标都走这一条路径。
+set(LUNASVG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lunasvg)
+file(GLOB LUNASVG_SOURCES CONFIGURE_DEPENDS
+    ${LUNASVG_DIR}/source/*.cpp
+    ${LUNASVG_DIR}/plutovg/source/*.c)
+add_library(lunasvg STATIC ${LUNASVG_SOURCES})
+target_include_directories(lunasvg PUBLIC
+    ${LUNASVG_DIR}/include
+    ${LUNASVG_DIR}/plutovg/include
+    ${LUNASVG_DIR}/source
+    ${LUNASVG_DIR}/plutovg/source)
+target_compile_definitions(lunasvg PUBLIC LUNASVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
+
 if(TARGET SDL3::SDL3)
     set(AETHERUI_SDL_TARGET SDL3::SDL3)
 elseif(TARGET SDL3-static)
@@ -61,8 +75,7 @@ add_executable(aetherui
     src/ui/card.cpp
     src/ui/focus.cpp
     src/ui/icons.cpp
-    src/ui/icon_data.cpp
-    src/ui/svg.cpp
+    src/ui/icon_svg_data.cpp
     src/ui/app_icon.cpp
     src/ui/button.cpp
     src/ui/icon_tile.cpp
@@ -76,7 +89,7 @@ add_executable(aetherui
 )
 
 target_include_directories(aetherui PRIVATE src)
-target_link_libraries(aetherui PRIVATE ${AETHERUI_SDL_TARGET} freetype)
+target_link_libraries(aetherui PRIVATE ${AETHERUI_SDL_TARGET} freetype lunasvg)
 
 # Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
 if(MSVC)
