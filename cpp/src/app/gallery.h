@@ -51,6 +51,13 @@ struct SliderDemo {
     Anim dot;
 };
 
+/// 关于页的更新日志条目。
+struct ChangelogEntry {
+    const char* version;
+    const char* date;
+    const char* summary;
+};
+
 class Gallery {
 public:
     /// `title` 与 `icon` 由 App 统一给出（与窗口标题 / 任务栏图标同源）。
@@ -214,6 +221,10 @@ private:
     /// 关于页的系统版本行：说明 + 取值。
     Label about_os_caption_;
     Label about_os_value_;
+    /// 关于页「更新日志」：标题 + 每行（版本号 / 日期 + 说明）。
+    Label changelog_caption_;
+    std::vector<Label> changelog_version_;
+    std::vector<Label> changelog_summary_;
 
     int button_clicks_ = 0;
     int copied_icon_ = -1;

@@ -33,6 +33,15 @@ constexpr float kRowGap = 12.0f;
 /// 关于页「信息行」左侧说明列的宽度（逻辑点）。
 constexpr float kInfoLabelWidth = 88.0f;
 
+// 关于页的更新日志（最新的在前）。
+const ChangelogEntry kChangelog[] = {
+    {"0.2.0", "2026-11-29", "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"},
+    {"0.1.0", "2026-11-28", "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"},
+    {"0.0.1", "2026-11-26", "首个 deb 包与 GitHub Actions 打包流程。"},
+};
+
+constexpr int kChangelogCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
+
 // 滑块（WinUI 3 Slider 尺寸）。
 constexpr float kSliderLabelWidth = 120.0f;
 constexpr float kSliderTrackWidth = 320.0f;
@@ -407,6 +416,24 @@ void Gallery::build_widgets() {
     about_os_value_.style = TextStyle::Body;
     about_os_value_.role = TextRole::Primary;
     about_os_value_.weight = FontWeight::SemiBold;
+
+    // 关于页：更新日志（版本号一列 + 说明自动换行）。
+    changelog_caption_.text = "更新日志";
+    changelog_caption_.style = TextStyle::Caption;
+    changelog_caption_.role = TextRole::Tertiary;
+    changelog_version_.assign(kChangelogCount, Label{});
+    changelog_summary_.assign(kChangelogCount, Label{});
+    for (int i = 0; i < kChangelogCount; ++i) {
+        changelog_version_[static_cast<size_t>(i)].text = kChangelog[i].version;
+        changelog_version_[static_cast<size_t>(i)].style = TextStyle::Body;
+        changelog_version_[static_cast<size_t>(i)].role = TextRole::Primary;
+        changelog_version_[static_cast<size_t>(i)].weight = FontWeight::SemiBold;
+        changelog_summary_[static_cast<size_t>(i)].text =
+            std::string(kChangelog[i].date) + " · " + kChangelog[i].summary;
+        changelog_summary_[static_cast<size_t>(i)].style = TextStyle::Caption;
+        changelog_summary_[static_cast<size_t>(i)].role = TextRole::Secondary;
+        changelog_summary_[static_cast<size_t>(i)].wrap = true;
+    }
 }
 
 void Gallery::set_viewport(float width, float height, float scale) {
@@ -816,8 +843,19 @@ float Gallery::layout_about(float top, float s) {
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
-    note_.layout(text_, theme, s, page_x_,
-                 about_os_value_.rect.bottom() + kSectionGap * s, content_w_);
+
+    // 更新日志：标题 + 每行版本号与说明。
+    float y = about_os_value_.rect.bottom() + kSectionGap * s;
+    changelog_caption_.layout(text_, theme, s, page_x_, y, 0.0f);
+    y = changelog_caption_.rect.bottom() + kRowGap * s;
+    for (size_t i = 0; i < changelog_version_.size(); ++i) {
+        changelog_version_[i].layout(text_, theme, s, page_x_, y, 0.0f);
+        changelog_summary_[i].layout(text_, theme, s, page_x_ + kInfoLabelWidth * s, y,
+                                     content_w_ - kInfoLabelWidth * s);
+        y = std::max(changelog_version_[i].rect.bottom(), changelog_summary_[i].rect.bottom()) +
+            kRowGap * s;
+    }
+    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
     return note_.rect.bottom();
 }
 
@@ -918,6 +956,11 @@ void Gallery::draw_page(const Context& ctx) {
             paragraph_.draw(ctx);
             about_os_caption_.draw(ctx);
             about_os_value_.draw(ctx);
+            changelog_caption_.draw(ctx);
+            for (size_t i = 0; i < changelog_version_.size(); ++i) {
+                changelog_version_[i].draw(ctx);
+                changelog_summary_[i].draw(ctx);
+            }
             note_.draw(ctx);
             break;
     }
