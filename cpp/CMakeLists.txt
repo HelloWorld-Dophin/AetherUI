@@ -78,6 +78,11 @@ add_executable(aetherui
 target_include_directories(aetherui PRIVATE src)
 target_link_libraries(aetherui PRIVATE ${AETHERUI_SDL_TARGET} freetype)
 
+# Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
+if(MSVC)
+    target_link_options(aetherui PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()
+
 # 字体与 assets 目录：源码树运行时用默认值，打 deb 时用 -D 覆盖成安装路径。
 set(AETHERUI_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts"
     CACHE PATH "字体目录（运行时回退路径）")

@@ -8,8 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "包版本号（留空 = 0.1.0+提交短 SHA）"
+        description: "版本号（只填基础版本，如 0.1.0；实际版本自动追加 +提交短 SHA）"
         required: false
+        default: "0.1.0"
         type: string
   push:
     tags: ["v*"]
@@ -63,13 +64,18 @@ jobs:
       - name: 编译并打包
         run: |
           set -euo pipefail
+          # 输入框只填基础版本，短 SHA 由这里自动追加；推 tag 时用 tag 版本。
           VERSION="${{ inputs.version }}"
-          if [ -z "$VERSION" ] && [ "${{ github.ref_type }}" = "tag" ]; then
+          VERSION="${VERSION#v}"
+          VERSION="${VERSION%%+*}"
+          if [ -n "$VERSION" ]; then
+            VERSION="${VERSION}+$(git rev-parse --short HEAD)"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          if [ -z "$VERSION" ]; then
+          else
             VERSION="0.1.0+$(git rev-parse --short HEAD)"
           fi
+          echo "包版本：$VERSION"
           chmod +x packaging/build-deb.sh
           packaging/build-deb.sh "$VERSION"
 
@@ -135,8 +141,10 @@ jobs:
       - name: 冒烟测试（离屏渲染一帧）
         shell: pwsh
         run: |
+          # 窗口子系统下 PowerShell 不会自动等待，必须 Start-Process -Wait。
           $exe = "build-win/Release/aetherui.exe"
-          & $exe --shot smoke.ppm dark icons
+          $p = Start-Process -FilePath $exe -ArgumentList '--shot','smoke.ppm','dark','icons' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "离屏渲染退出码 $($p.ExitCode)" }
           if (-not (Test-Path smoke.ppm) -or (Get-Item smoke.ppm).Length -eq 0) {
             throw "离屏渲染失败"
           }
