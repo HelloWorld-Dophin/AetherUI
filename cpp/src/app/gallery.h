@@ -21,6 +21,7 @@
 #include "ui/label.h"
 #include "ui/navigation.h"
 #include "ui/scroll_view.h"
+#include "ui/slider.h"
 #include "ui/text_box.h"
 #include "ui/theme_manager.h"
 #include "ui/title_bar.h"
@@ -29,27 +30,6 @@
 namespace aether {
 
 enum class Page { Home, TextBox, Button, Dropdown, Toggle, Slider, Fonts, Icons, About };
-
-/// 滑块演示数据：视觉与交互先放在 demo 里验证，暂不抽成通用控件。
-struct SliderDemo {
-    std::string label;
-    /// 当前值 0..1。
-    float value = 0.0f;
-    /// 0 表示连续；大于 0 时松手与方向键按该步进吸附。
-    float step = 0.0f;
-    bool disabled = false;
-    /// 是否在右侧显示百分比。
-    bool show_value = false;
-    /// 整行（左侧说明 + 轨道 + 右侧数值）。
-    Rect row;
-    /// 轨道矩形：宽即滑块可移动范围，两端各含半个滑块直径。
-    Rect track;
-    bool hovered = false;
-    /// 滑块位置的补间动画。
-    Anim position;
-    /// 中央圆点半径的补间动画（静止 6 / 悬停 7 / 按下 5）。
-    Anim dot;
-};
 
 /// 关于页的更新日志条目。
 struct ChangelogEntry {
@@ -143,17 +123,6 @@ private:
     // ---- 绘制 ----
     void draw_page(const Context& ctx);
     void draw_icons(const Context& ctx);
-    void draw_sliders(const Context& ctx) const;
-
-    // ---- 滑块交互 ----
-    /// 命中测试：轨道左右各外扩 12 逻辑点、整行高度。
-    bool slider_hit(const SliderDemo& slider, float x, float y) const;
-    /// 指针 x → 值（拖拽与点击轨道共用）。
-    void slider_track_pointer(int index, float x);
-    /// 按悬停 / 按下状态重设圆点半径的目标值。
-    void refresh_slider_dot(size_t index, double now);
-
-    bool handle_slider_event(const Event& event, const UiContext& ui);
 
     std::string page_title() const;
     std::string page_caption() const;
@@ -183,13 +152,7 @@ private:
     ToggleSwitch toggles_[2];
 
     /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
-    std::vector<SliderDemo> sliders_;
-    /// 正在拖拽的滑块，-1 表示没有。
-    int slider_active_ = -1;
-    /// 键盘焦点所在的滑块，-1 表示没有。
-    int slider_focus_ = -1;
-    /// 是否用键盘操作过（只有键盘焦点才画焦点框，鼠标点击不画）。
-    bool slider_focus_visible_ = false;
+    std::vector<Slider> sliders_;
 
     /// 图标页搜索框（右侧为内嵌放大镜），按名称过滤图标卡片。
     TextBox icon_search_;

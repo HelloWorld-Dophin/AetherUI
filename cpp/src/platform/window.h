@@ -30,6 +30,9 @@ public:
 
     bool create(const char* title, int width, int height);
     void destroy();
+    /// 把窗口显示出来。创建时窗口保持隐藏，等图标等初始状态就绪后再上屏，
+    /// 这样 X11 任务栏不会先建条目再因图标变化重建一次。
+    void show();
 
     /// 取本帧可写的像素缓冲（直接指向窗口表面，常见平台下零拷贝）。
     Surface begin_frame();

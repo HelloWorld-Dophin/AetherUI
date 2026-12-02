@@ -80,6 +80,7 @@ add_executable(aetherui
     src/ui/button.cpp
     src/ui/icon_tile.cpp
     src/ui/toggle_switch.cpp
+    src/ui/slider.cpp
     src/ui/text_box.cpp
     src/ui/dropdown.cpp
     src/ui/navigation.cpp
@@ -105,32 +106,44 @@ target_compile_definitions(aetherui PRIVATE
     AETHERUI_FONT_DIR="${AETHERUI_FONT_DIR}"
     AETHERUI_ASSET_DIR="${AETHERUI_ASSET_DIR}")
 
-# ------------------------------------------------ 单文件 exe（Windows 资源打包）
-# 打开后字体以 RCDATA 编进可执行文件，运行期不需要旁边的 assets 目录。
+# ------------------------------------------ Windows 资源（exe 图标 / 内嵌字体）
+# 图标一律编进 exe（资源管理器、任务栏、Alt+Tab 都用它）；
+# 打开 AETHERUI_BUNDLE_ASSETS 后字体也以 RCDATA 编进去，运行期不需要旁边的 assets 目录。
 option(AETHERUI_BUNDLE_ASSETS "把内置资源编译进 exe（Windows 单文件）" OFF)
-if(AETHERUI_BUNDLE_ASSETS AND WIN32)
-    set(AETHERUI_BUNDLED_FONTS
-        SarasaUiSC-Regular.ttf
-        SarasaUiSC-Light.ttf
-        SarasaUiSC-SemiBold.ttf
-        NotoSansSymbols2-Regular.ttf
-        NotoEmoji-Regular.ttf
-        JetBrainsMono-Regular.ttf
-        JetBrainsMono-SemiBold.ttf)
-    set(AETHERUI_RC_LINES "// 由 CMake 生成：字体以 RCDATA 编入 exe，运行期按文件名查找。\n")
-    foreach(font ${AETHERUI_BUNDLED_FONTS})
-        set(font_path "${AETHERUI_FONT_DIR}/${font}")
-        if(NOT EXISTS "${font_path}")
-            message(FATAL_ERROR "打包字体缺失：${font_path}")
-        endif()
-        string(REPLACE "/" "\\\\" font_path_rc "${font_path}")
-        string(APPEND AETHERUI_RC_LINES "\"${font}\" RCDATA \"${font_path_rc}\"\n")
-    endforeach()
-    set(AETHERUI_RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/embedded_assets.rc")
+if(WIN32)
+    set(AETHERUI_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/aetherui.ico")
+    if(NOT EXISTS "${AETHERUI_ICON_FILE}")
+        message(FATAL_ERROR "应用图标缺失：${AETHERUI_ICON_FILE}")
+    endif()
+    string(REPLACE "/" "\\\\" aetherui_icon_rc "${AETHERUI_ICON_FILE}")
+    set(AETHERUI_RC_LINES
+        "// 由 CMake 生成：1 号图标供资源管理器 / 任务栏使用，字体按文件名作为 RCDATA。\n")
+    string(APPEND AETHERUI_RC_LINES "1 ICON \"${aetherui_icon_rc}\"\n")
+
+    if(AETHERUI_BUNDLE_ASSETS)
+        set(AETHERUI_BUNDLED_FONTS
+            SarasaUiSC-Regular.ttf
+            SarasaUiSC-Light.ttf
+            SarasaUiSC-SemiBold.ttf
+            NotoSansSymbols2-Regular.ttf
+            NotoEmoji-Regular.ttf
+            JetBrainsMono-Regular.ttf
+            JetBrainsMono-SemiBold.ttf)
+        foreach(font ${AETHERUI_BUNDLED_FONTS})
+            set(font_path "${AETHERUI_FONT_DIR}/${font}")
+            if(NOT EXISTS "${font_path}")
+                message(FATAL_ERROR "打包字体缺失：${font_path}")
+            endif()
+            string(REPLACE "/" "\\\\" font_path_rc "${font_path}")
+            string(APPEND AETHERUI_RC_LINES "\"${font}\" RCDATA \"${font_path_rc}\"\n")
+        endforeach()
+        target_compile_definitions(aetherui PRIVATE AETHERUI_BUNDLED_ASSETS=1)
+        message(STATUS "单文件模式：字体已编入 exe")
+    endif()
+
+    set(AETHERUI_RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/windows_resources.rc")
     file(WRITE "${AETHERUI_RC_FILE}" "${AETHERUI_RC_LINES}")
     target_sources(aetherui PRIVATE "${AETHERUI_RC_FILE}")
-    target_compile_definitions(aetherui PRIVATE AETHERUI_BUNDLED_ASSETS=1)
-    message(STATUS "单文件模式：字体已编入 exe")
 endif()
 
 # ------------------------------------------------------------------ 安装（打包）

@@ -42,6 +42,8 @@ bool App::create(const char* title, const char* icon, int width, int height) {
     if (icon_.rasterize(kWindowIconSize, theme.accent_fill_default, argb)) {
         window_.set_icon(argb.data(), kWindowIconSize, kWindowIconSize);
     }
+    // 图标就绪后才上屏：X11（DDE）否则会先建任务栏条目、再因 _NET_WM_ICON 变化重建一次。
+    window_.show();
     return true;
 }
 

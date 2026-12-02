@@ -114,8 +114,8 @@ bool Window::create(const char* title, int width, int height) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         return false;
     }
-    Uint64 flags =
-        SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    Uint64 flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE |
+                   SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
 #if !defined(_WIN32)
     // 圆角靠窗口表面自带的 alpha 与合成器混合；X11 还要求该标志才能做区域裁剪。
     // Windows 走层叠窗口逐像素上屏，不需要（也不适合）该标志。
@@ -138,6 +138,12 @@ bool Window::create(const char* title, int width, int height) {
     init_present();
     log_backend();
     return true;
+}
+
+void Window::show() {
+    if (window_ != nullptr) {
+        SDL_ShowWindow(window_);
+    }
 }
 
 void Window::destroy() {
