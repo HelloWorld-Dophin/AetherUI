@@ -150,6 +150,17 @@ bool Window::create(const char* title, int width, int height) {
         // SDL 在指针移动时回调命中测试，命中后自己发起 xdg_toplevel_move / resize，
         // 并且**吞掉那次按下**，所以可拖动区域必须由界面层给准（标题栏去掉窗口按钮）。
         SDL_SetWindowHitTest(window_, hit_test_thunk, this);
+        // 像素不走 SDL 的窗口表面：那会退化成 renderer + EGL，Mesa 的 dmabuf 在 treeland
+        // 里导入失败会直接断开连接。这里拿 SDL 建好的 wl_surface 自己提交 shm buffer。
+        SDL_PropertiesID props = SDL_GetWindowProperties(window_);
+        void* display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER,
+                                               nullptr);
+        void* surface = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER,
+                                               nullptr);
+        if (!wayland_frame_.attach(display, surface)) {
+            // 绑定失败就退回 SDL 的表面路径：能不能显示看合成器，至少程序还活着。
+            wayland_ = false;
+        }
     }
 #endif
     SDL_StartTextInput(window_);
@@ -182,6 +193,7 @@ void Window::destroy() {
     destroy_layered_surface();
 #endif
     if (window_ != nullptr) {
+        wayland_frame_.destroy();  // 必须在 SDL 销毁 wl_surface 之前放手
         SDL_DestroyWindow(window_);
         window_ = nullptr;
         SDL_Quit();
@@ -214,6 +226,13 @@ Surface Window::begin_frame() {
         return Surface{};  // 最小化时不做任何绘制，避免白白光栅化
     }
     refresh_scale();
+
+    if (wayland_) {
+        int pw = 0;
+        int ph = 0;
+        SDL_GetWindowSizeInPixels(window_, &pw, &ph);
+        return wayland_frame_.begin(pw, ph);
+    }
 
 #if defined(_WIN32)
     if (present_ == Present::Layered) {
@@ -284,6 +303,16 @@ Surface Window::begin_frame() {
 
 void Window::end_frame() {
     if (window_ == nullptr) {
+        return;
+    }
+    if (wayland_) {
+        Surface frame = wayland_frame_.frame();
+        if (frame.valid()) {
+            // shm buffer 自带 alpha：边框直接画进去，圆角靠合成器混合。
+            draw_border(frame);
+            apply_corner_alpha(frame, true);
+            wayland_frame_.commit();
+        }
         return;
     }
 #if defined(_WIN32)
@@ -364,7 +393,7 @@ void Window::draw_border(Surface& frame) const {
 }
 
 float Window::corner_radius_px() const {
-    if (maximized() || opaque_frame_) {
+    if (maximized() || (opaque_frame_ && !wayland_)) {
         return 0.0f;  // 最大化/全屏贴边；不透明窗口没有 alpha 与形状，圆角只能留直角
     }
     return corner_radius_ * scale_;
@@ -426,6 +455,9 @@ void Window::log_backend() const {
         case Present::Surface:
             present = "surface";
             break;
+    }
+    if (wayland_) {
+        present = "shm";
     }
     int w = 0;
     int h = 0;

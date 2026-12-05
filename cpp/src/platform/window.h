@@ -13,6 +13,7 @@
 #include "gfx/surface.h"
 #include "platform/distro.h"
 #include "platform/paths.h"
+#include "platform/wayland_surface.h"
 #include "ui/input.h"
 
 struct SDL_Window;
@@ -136,8 +137,10 @@ private:
     float scale_ = 1.0f;
     Distro distro_ = Distro::Other;
     Present present_ = Present::Surface;
-    /// 当前视频后端是 Wayland：拖动/缩放交给合成器，透明与圆角都按表面 alpha 处理。
+    /// 当前视频后端是 Wayland：拖动/缩放交给合成器，像素走 wl_shm 直接上屏。
     bool wayland_ = false;
+    /// Wayland 的像素通路（SDL 的窗口表面会退化成 EGL/dmabuf，treeland 不认）。
+    WaylandSurface wayland_frame_;
     /// 可拖动区域（物理像素），每次排版由界面层刷新。
     Rect drag_area_{};
     /// 没有 alpha 也没有形状裁剪的窗口（X11 用 AETHERUI_X11_NO_ALPHA=1 时）。

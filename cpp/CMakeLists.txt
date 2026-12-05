@@ -75,6 +75,7 @@ add_executable(aetherui
     src/gfx/raster.cpp
     src/gfx/painter.cpp
     src/platform/window.cpp
+    src/platform/wayland_surface.cpp
     src/platform/distro.cpp
     src/platform/embedded.cpp
     src/platform/paths.cpp
@@ -103,6 +104,12 @@ add_executable(aetherui
 
 target_include_directories(aetherui PRIVATE src)
 target_link_libraries(aetherui PRIVATE ${AETHERUI_SDL_TARGET} freetype lunasvg)
+
+# Wayland 下像素直接走 wl_shm 提交给合成器：SDL 3.2 的窗口表面会退化成 EGL/dmabuf，
+# treeland 导入失败会断开连接。只用到 wayland-client 的核心协议，无需 scanner 生成。
+if(UNIX AND NOT APPLE)
+    target_link_libraries(aetherui PRIVATE wayland-client)
+endif()
 
 # Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
 if(MSVC)
