@@ -16,7 +16,7 @@
 - **标签**：字号 / 行高 / 字重 / 合成斜体 / 颜色角色 / 自动换行，字体来源可选内置字重、外部字体文件或编进 exe 的资源
 - **图标**：126 个 Fluent 图标，`gen_icons.js` 把 SVG 源码内联进 `icon_svg_data.cpp`，运行期由 lunasvg 解析成路径、再交给自写光栅缓存 alpha 位图
 - **窗口**：标题与图标一次传给 `App`，图标支持品牌图标（`"AETHERUI"`）、内置图标名或 SVG 文件，同时用于自绘标题栏和任务栏 / Alt-Tab 图标；Windows exe 自带 `.ico` 资源，不依赖外部文件
-- **字体**：内置更纱黑体 / JetBrains Mono / Noto Symbols / Noto Emoji，中英混排断行，中文标点不落行首
+- **字体**：内置更纱黑体 / Noto Symbols / Noto Emoji，中英混排断行，中文标点不落行首
 - **分发**：Windows 单文件 exe（字体以 RCDATA 编入，双击即用）、Linux deb（含桌面图标与多尺寸 PNG）
 - **交互**：四态（Normal / PointerOver / Pressed / Disabled）、过渡动画、下拉面板三种摆放、开关拖拽吸附、无边框自绘标题栏
 
@@ -30,7 +30,7 @@
 | C++20 标准库 | MSVC 2019 | 系统 | 容器、字符串、数学、算法 | 无其他 C++ 第三方库 |
 | Windows 系统 DLL | 随 SDL 内部链接 | 静态间接 | user32 / gdi32 / imm32 等（DPI、IME 窗口、键盘布局） | 业务代码不直接调用 Win32 |
 | Node.js | 本机 | 仅**构建期**工具 | `cpp/tools/gen_icons.js` 把 SVG 当成字符串写进 `icon_svg_data.cpp` | 只在增删图标时需要 |
-| 字体资源 | `assets/fonts` | 运行时加载 / 编入 exe | 更纱黑体 UI SC ×3、JetBrains Mono ×2、Noto Symbols 2、Noto Emoji（OFL） | 约 71 MB；Windows 单文件模式以 RCDATA 编进 exe |
+| 字体资源 | `assets/fonts` | 运行时加载 / 编入 exe | 更纱黑体 UI SC ×3、Noto Symbols 2、Noto Emoji（OFL） | 约 71 MB；Windows 单文件模式以 RCDATA 编进 exe |
 | 图标资源 | `assets/icons` | 构建期生成 + 运行期可选 | 126 个 Fluent 图标（MIT）；源码内联进 `icon_svg_data.cpp`，`App` 传入 `.svg` 时才读外部文件 | 图标清单由 `tools/gen_icons.js` 维护 |
 | 应用图标 | `packaging/aetherui.ico` + `aetherui.svg` | 编译期资源 | 同一张品牌图（渐变圆角方块 + 白色星芒）：`exe` 的 1 号 ICON、deb 的桌面图标 | ico 由 svg 生成，含 16~256 七个尺寸 |
 
@@ -97,7 +97,7 @@
 | 编译器 | MSVC 2019 / 2022（C++20） |
 | CMake | 3.20+ |
 | 依赖源码 | SDL3 与 FreeType 放在 `cpp/third_party/`（未纳入版本库）；lunasvg 已入库，无需下载 |
-| 字体 | `assets/fonts/` 下的更纱黑体 / JetBrains Mono / Noto 字体文件 |
+| 字体 | `assets/fonts/` 下的更纱黑体 / Noto 字体文件 |
 
 ### 构建与运行
 
@@ -181,7 +181,7 @@ sudo apt install ./build-deb/aetherui_0.1.0_amd64.deb
 ```text
 aetherui/
 ├─ assets/
-│  ├─ fonts/                 # 字体（更纱黑体 / JetBrains Mono / Noto Symbols / Noto Emoji）
+│  ├─ fonts/                 # 字体（更纱黑体 / Noto Symbols / Noto Emoji）
 │  └─ icons/                 # Fluent SVG 图标（126 个）
 ├─ packaging/                # aetherui.svg（品牌图）+ aetherui.ico（exe 图标）+ deb 脚本与 .desktop
 ├─ .github/workflows/        # build-packages（网页 Run workflow 出 deb，tag 时挂 Release）
@@ -226,7 +226,6 @@ node cpp/tools/gen_icons.js
 | 界面西文 + 中文 | Sarasa UI SC（Light / Regular / SemiBold） | 1 / 0 / 2 |
 | 符号 | Noto Sans Symbols 2 | 3 |
 | 表情 | Noto Emoji | 4 |
-| 代码等宽 | JetBrains Mono（Regular / SemiBold） | 5 / 6 |
 
 - 中英混排按字宽累加断行，中文按字断行、西文按空格断行。
 - 只使用真实字重；斜体由绘制期逐行横向错位合成（`TextFormat::italic`）。

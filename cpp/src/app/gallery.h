@@ -1,7 +1,7 @@
-﻿//! Gallery：八个页面的演示窗口。
+﻿//! Gallery：控件库的演示窗口。
 //!
 //! 左侧 NavigationView + 自绘 TitleBar + 右上角主题下拉框；
-//! 页面：主页 / 输入框 / 按钮 / 下拉框 / 开关 / 滑块 / 字体 / 图标 / 关于。
+//! 页面：主页 / 输入框 / 按钮 / 下拉框 / 开关 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于。
 //! 本文件只做「组合 + 调用控件」：命中测试、事件分发、焦点、滚动、主题
 //! 全部由 ui 层的控件自己完成。
 
@@ -22,6 +22,7 @@
 #include "ui/icon_tile.h"
 #include "ui/label.h"
 #include "ui/navigation.h"
+#include "ui/progress_bar.h"
 #include "ui/scroll_view.h"
 #include "ui/slider.h"
 #include "ui/text_box.h"
@@ -31,7 +32,19 @@
 
 namespace aether {
 
-enum class Page { Home, TextBox, Button, Dropdown, Toggle, Slider, Canvas, Fonts, Icons, About };
+enum class Page {
+    Home,
+    TextBox,
+    Button,
+    Dropdown,
+    Toggle,
+    Slider,
+    Progress,
+    Canvas,
+    Fonts,
+    Icons,
+    About
+};
 
 /// 关于页的更新日志条目。
 struct ChangelogEntry {
@@ -108,6 +121,8 @@ private:
     };
 
     void build_widgets();
+    /// 按当前页面重建可聚焦控件列表（其他页面的控件布局是旧的，不能参与命中）。
+    void refresh_focus_targets();
 
     // ---- 布局 ----
     void layout(double now);
@@ -118,6 +133,7 @@ private:
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
     float layout_slider(float top, float s);
+    float layout_progress(float top, float s);
     float layout_canvas(float top, float s);
     float layout_fonts(float top, float s);
     float layout_icons(float top, float s);
@@ -161,6 +177,9 @@ private:
     /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
     std::vector<Slider> sliders_;
 
+    /// 加载条演示：默认 / 显示数值 / 不确定 / 禁用。
+    std::vector<ProgressBar> progress_bars_;
+
     /// 画板演示：画布 + 清空 / 撤销 / 橡皮 / 笔粗 + 颜色按钮。
     Canvas canvas_;
     Button canvas_clear_;
@@ -186,13 +205,9 @@ private:
     std::vector<Card> font_cards_;
     std::vector<Label> font_meta_;
     std::vector<Label> font_sample_;
-    /// 字体页下方的「标签控件」演示（字号 / 字重 / 斜体 / 颜色 / 外部字体）。
+    /// 字体页下方的「标签控件」演示（字号 / 字重 / 斜体 / 颜色）。
     std::vector<Label> label_demo_;
     Label label_demo_caption_;
-    /// 演示外部字体加载用的文件路径（构造时解析一次）。
-    std::string external_font_;
-    /// 单文件 exe 用的内置字体资源名（磁盘上找不到字体文件时回退）。
-    std::string external_font_asset_;
 
     PageHeader header_;
     Label paragraph_;
@@ -224,6 +239,7 @@ private:
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;
     int icon_slider_ = -1;
+    int icon_progress_ = -1;
     int icon_canvas_ = -1;
     int icon_text_font_ = -1;
     int icon_grid_ = -1;

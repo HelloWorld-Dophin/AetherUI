@@ -119,7 +119,7 @@ ControlState Interaction::state() const {
 }
 
 TextLayout make_text(TextRenderer& text, const char* utf8, int face, float size, float line_height,
-                     float max_width, int align, bool italic) {
+                     float max_width, int align, bool italic, bool force_face) {
     TextFormat fmt;
     fmt.face = face;
     fmt.size = size;
@@ -127,6 +127,7 @@ TextLayout make_text(TextRenderer& text, const char* utf8, int face, float size,
     fmt.max_width = max_width;
     fmt.align = align;
     fmt.italic = italic;
+    fmt.force_face = force_face;
     return text.layout(utf8, fmt);
 }
 

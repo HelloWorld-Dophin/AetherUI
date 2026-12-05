@@ -12,6 +12,11 @@ void FocusManager::add(Widget* widget) {
 
 void FocusManager::clear() { focus_on(nullptr); }
 
+void FocusManager::reset() {
+    focus_on(nullptr);
+    widgets_.clear();
+}
+
 void FocusManager::focus_on(Widget* widget) {
     if (current_ == widget) {
         return;

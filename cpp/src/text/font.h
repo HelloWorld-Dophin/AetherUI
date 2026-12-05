@@ -44,6 +44,8 @@ struct TextFormat {
     int align = 0;
     /// 斜体：没有斜体字形，绘制时按行错位做合成倾斜。
     bool italic = false;
+    /// 强制使用 `face`（缺字时才回退）；默认关，按字体栈顺序挑第一个能画的字体。
+    bool force_face = false;
 };
 
 struct PlacedGlyph {
@@ -109,6 +111,8 @@ private:
 
     const Glyph& glyph(int face, float size, uint32_t cp);
     int pick_face(uint32_t cp) const;
+    /// 优先用请求的字体；该字体没有这个字符时才按字体栈回退。
+    int face_for(int face, uint32_t cp) const;
     bool load_glyph(int face, int px, uint32_t cp, Glyph& out);
     bool atlas_alloc(int w, int h, int& x, int& y);
 

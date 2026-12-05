@@ -12,6 +12,8 @@ class FocusManager {
 public:
     void add(Widget* widget);
     void clear();
+    /// 清空注册表与当前焦点：切页时调用，只让当前页面的控件参与焦点与键盘。
+    void reset();
 
     /// 鼠标按下：命中可聚焦控件时交接焦点，否则清除焦点。
     void press(const Event& event);

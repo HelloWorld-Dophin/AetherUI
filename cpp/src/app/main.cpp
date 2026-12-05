@@ -84,6 +84,9 @@ aether::Page page_from_name(const char* name) {
     if (std::strcmp(name, "slider") == 0) {
         return aether::Page::Slider;
     }
+    if (std::strcmp(name, "progress") == 0) {
+        return aether::Page::Progress;
+    }
     if (std::strcmp(name, "canvas") == 0) {
         return aether::Page::Canvas;
     }
@@ -111,8 +114,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> dirs = font_search_dirs();
     const char* font_files[] = {"SarasaUiSC-Regular.ttf", "SarasaUiSC-Light.ttf",
                                 "SarasaUiSC-SemiBold.ttf", "NotoSansSymbols2-Regular.ttf",
-                                "NotoEmoji-Regular.ttf", "JetBrainsMono-Regular.ttf",
-                                "JetBrainsMono-SemiBold.ttf"};
+                                "NotoEmoji-Regular.ttf"};
     for (const char* file : font_files) {
         // 单文件 exe 优先用编进资源的字体，其次才查磁盘。
         aether::EmbeddedAsset embedded;

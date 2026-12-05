@@ -129,6 +129,7 @@ add_executable(aetherui
     src/ui/icon_tile.cpp
     src/ui/toggle_switch.cpp
     src/ui/slider.cpp
+    src/ui/progress_bar.cpp
     src/ui/canvas.cpp
     src/ui/color_button.cpp
     src/ui/text_box.cpp
@@ -186,9 +187,7 @@ if(WIN32)
             SarasaUiSC-Light.ttf
             SarasaUiSC-SemiBold.ttf
             NotoSansSymbols2-Regular.ttf
-            NotoEmoji-Regular.ttf
-            JetBrainsMono-Regular.ttf
-            JetBrainsMono-SemiBold.ttf)
+            NotoEmoji-Regular.ttf)
         foreach(font ${AETHERUI_BUNDLED_FONTS})
             set(font_path "${AETHERUI_FONT_DIR}/${font}")
             if(NOT EXISTS "${font_path}")

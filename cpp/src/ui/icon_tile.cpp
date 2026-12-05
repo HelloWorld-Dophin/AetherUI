@@ -37,7 +37,6 @@ void IconTile::draw(const Context& ctx) const {
         const float line_height = ts.line_height * s;
         Label label;
         label.text = name;
-        label.face = kFaceMono;
         label.style = TextStyle::Caption;
         label.role = TextRole::Secondary;
         label.layout(ctx.text, theme, s, rect.x + kPadding * s,

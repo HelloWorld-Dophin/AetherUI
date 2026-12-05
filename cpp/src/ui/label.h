@@ -41,6 +41,8 @@ struct Label {
     /// 按 `layout` 给定的宽度自动换行。
     bool wrap = false;
     LabelAlign align = LabelAlign::Left;
+    /// 锁定 `face`：排版时不走字体栈回退（字体页示例这类需要真实字重的文本用）。
+    bool lock_face = false;
 
     Rect rect;
 

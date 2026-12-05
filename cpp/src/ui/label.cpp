@@ -70,7 +70,7 @@ void Label::layout(TextRenderer& text_renderer, const Theme& theme, float s, flo
     const float line_height_px = (line_height > 0.0f ? line_height : ts.line_height) * s;
     const TextLayout measured =
         make_text(text_renderer, text.c_str(), face_index(text_renderer), font_size,
-                  line_height_px, wrap ? width : 0.0f, align_index(align), italic);
+                  line_height_px, wrap ? width : 0.0f, align_index(align), italic, lock_face);
     rect.x = x;
     rect.y = y;
     rect.w = (wrap && width > 0.0f) ? width : measured.width;
@@ -86,7 +86,7 @@ void Label::draw(const Context& ctx) const {
     const float line_height_px = (line_height > 0.0f ? line_height : ts.line_height) * ctx.s;
     const TextLayout layout =
         make_text(ctx.text, text.c_str(), face_index(ctx.text), font_size, line_height_px,
-                  wrap ? rect.w : 0.0f, align_index(align), italic);
+                  wrap ? rect.w : 0.0f, align_index(align), italic, lock_face);
     float x = rect.x;
     if (align == LabelAlign::Center) {
         x = rect.x + (rect.w - layout.width) * 0.5f;

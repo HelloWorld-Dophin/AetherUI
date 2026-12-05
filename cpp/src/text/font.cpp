@@ -138,6 +138,17 @@ int TextRenderer::pick_face(uint32_t cp) const {
     return -1;
 }
 
+int TextRenderer::face_for(int face_index, uint32_t cp) const {
+    if (faces_.empty()) {
+        return -1;
+    }
+    const int wanted = std::clamp(face_index, 0, face_count() - 1);
+    if (FT_Get_Char_Index(faces_[static_cast<size_t>(wanted)], cp) != 0) {
+        return wanted;
+    }
+    return pick_face(cp);
+}
+
 bool TextRenderer::atlas_alloc(int w, int h, int& x, int& y) {
     if (w <= 0 || h <= 0 || w + kAtlasPad * 2 > kAtlasSize || h + kAtlasPad * 2 > kAtlasSize) {
         return false;
@@ -267,7 +278,7 @@ TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
                 items.push_back(item);
                 continue;
             }
-            const int picked = pick_face(cp);
+            const int picked = fmt.force_face ? face_for(fmt.face, cp) : pick_face(cp);
             if (picked >= 0) {
                 item.glyph = &glyph(picked, fmt.size, cp);
                 item.advance = item.glyph->advance;

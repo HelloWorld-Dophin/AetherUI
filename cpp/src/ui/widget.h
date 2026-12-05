@@ -23,8 +23,6 @@ enum FaceIndex {
     kFaceSemiBold = 2,
     kFaceSymbols = 3,
     kFaceEmoji = 4,
-    kFaceMono = 5,
-    kFaceMonoSemiBold = 6,
 };
 
 /// 主题里的排版等级（字号 / 行高）。
@@ -120,8 +118,10 @@ struct Interaction {
 };
 
 /// 文本排版助手：按字号 / 行高 / 换行宽度生成布局。
+/// `force_face` 为真时强制使用 `face`（只有缺字才回退），字体页示例用。
 TextLayout make_text(TextRenderer& text, const char* utf8, int face, float size, float line_height,
-                     float max_width = 0.0f, int align = 0, bool italic = false);
+                     float max_width = 0.0f, int align = 0, bool italic = false,
+                     bool force_face = false);
 
 /// 单行文本的便捷绘制（返回实际宽度）。
 float draw_text(Painter& painter, TextRenderer& text, const char* utf8, int face, float size,

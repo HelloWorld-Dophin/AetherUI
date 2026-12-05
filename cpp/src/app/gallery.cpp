@@ -10,7 +10,6 @@
 #include "platform/clipboard.h"
 #include "ui/icons.h"
 #include "platform/distro.h"
-#include "platform/paths.h"
 #include "ui/layout.h"
 
 namespace aether {
@@ -36,8 +35,9 @@ constexpr float kInfoLabelWidth = 88.0f;
 // 关于页的更新日志（最新的在前）。
 const ChangelogEntry kChangelog[] = {
     {"0.1.5", "2026-12-05",
-     "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）与 ColorButton 彩色按钮"
-     "（圆形 / 圆角矩形 / 直角矩形）；画板演示页全部由现有控件拼装。"},
+     "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）、ColorButton 彩色按钮"
+     "（圆形 / 圆角矩形 / 直角矩形）与 ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / "
+     "禁用态）；画板演示页全部由现有控件拼装。"},
     {"0.1.4", "2026-12-05",
      "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
      "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
@@ -68,9 +68,6 @@ const FontCard kFontCards[] = {
     {"更纱黑体 Regular", "Sarasa UI SC", kFaceRegular, "AetherUI 字体展示 · 0123 · The quick brown fox"},
     {"更纱黑体 SemiBold", "Sarasa UI SC", kFaceSemiBold,
      "AetherUI 字体展示 · 0123 · The quick brown fox"},
-    {"JetBrains Mono Regular", "JetBrains Mono", kFaceMono, "fn main() { println!(\"AetherUI\"); }"},
-    {"JetBrains Mono SemiBold", "JetBrains Mono", kFaceMonoSemiBold,
-     "fn main() { println!(\"AetherUI\"); }"},
     {"Noto Sans Symbols 2", "Noto Sans Symbols 2", kFaceSymbols, "→ ✓ ★ ♥ ⚙ ⌘ ⚡ ✉"},
     {"Noto Emoji", "Noto Emoji", kFaceEmoji, "😀 🚀 ❤️ 🌏 🔧 ✨"},
 };
@@ -121,6 +118,7 @@ void Gallery::build_widgets() {
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
     icon_slider_ = icons::index_of("FILTER");
+    icon_progress_ = icons::index_of("ARROW_TRENDING");
     icon_canvas_ = icons::index_of("EDIT");
     icon_text_font_ = icons::index_of("TEXT_FONT");
     icon_grid_ = icons::index_of("GRID");
@@ -130,26 +128,27 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：9 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：10 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[10] = {
+    } nav_specs[11] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
         {"按钮", icon_control_button_}, {"下拉框", icon_chevron_down_},
         {"开关", icon_toggle_},         {"滑块", icon_slider_},
-        {"画板", icon_canvas_},         {"字体", icon_text_font_},
-        {"图标", icon_grid_},           {"关于", icon_info_},
+        {"加载条", icon_progress_},     {"画板", icon_canvas_},
+        {"字体", icon_text_font_},      {"图标", icon_grid_},
+        {"关于", icon_info_},
     };
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 10; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[9].label;
-    about.icon = nav_specs[9].icon;
+    about.label = nav_specs[10].label;
+    about.icon = nav_specs[10].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -168,9 +167,6 @@ void Gallery::build_widgets() {
     boxes_[kBoxIcon].right_icon_custom = true;
     for (TextBox& box : boxes_) {
         box.right_icon = box.right_icon_custom ? icon_info_ : icon_dismiss_;
-    }
-    for (TextBox& box : boxes_) {
-        focus_.add(&box);
     }
 
     // ---- 下拉框：四种组合 ----
@@ -284,7 +280,6 @@ void Gallery::build_widgets() {
     icon_search_.right_icon = icons::index_of("SEARCH");
     icon_search_.right_icon_custom = true;
     icon_search_.width = 320.0f;
-    focus_.add(&icon_search_);
 
     // ---- 开关 ----
     toggles_[0].label = "启用状态";
@@ -309,8 +304,23 @@ void Gallery::build_widgets() {
         Slider& slider = sliders_[i];
         slider.track_width = kSliderTrackWidth;
         slider.set_default_value(slider_values[i]);
-        // 方向键调节走 FocusManager：点击或 Tab 拿到焦点后才响应键盘。
-        focus_.add(&slider);
+    }
+
+    // ---- 加载条：默认 / 显示数值 / 不确定 / 禁用 ----
+    progress_bars_.assign(4, ProgressBar{});
+    progress_bars_[0].label = "默认";
+    progress_bars_[0].value = 0.4f;
+    progress_bars_[1].label = "显示当前值";
+    progress_bars_[1].value = 0.65f;
+    progress_bars_[1].show_value = true;
+    progress_bars_[2].label = "不确定";
+    progress_bars_[2].indeterminate = true;
+    progress_bars_[3].label = "禁用";
+    progress_bars_[3].value = 0.3f;
+    progress_bars_[3].show_value = true;
+    progress_bars_[3].disabled = true;
+    for (ProgressBar& bar : progress_bars_) {
+        bar.track_width = kSliderTrackWidth;
     }
 
     // ---- 画板：画布只提供绘制接口，工具全部由现有控件拼装 ----
@@ -380,19 +390,15 @@ void Gallery::build_widgets() {
         Label& sample = font_sample_[static_cast<size_t>(i)];
         sample.text = kFontCards[i].sample;
         sample.face = kFontCards[i].face;
+        sample.lock_face = true;
         sample.style = TextStyle::Body;
         sample.role = TextRole::Primary;
         sample.size = 20.0f;
         sample.line_height = 26.0f;
     }
 
-    // ---- 字体页：标签控件演示（字号 / 字重 / 斜体 / 颜色 / 外部字体文件）----
-    external_font_ = find_asset("fonts/JetBrainsMono-SemiBold.ttf");
-    // 单文件 exe 里没有 assets 目录，改用编进资源的同名条目。
-    if (external_font_.empty()) {
-        external_font_asset_ = "JetBrainsMono-SemiBold.ttf";
-    }
-    label_demo_caption_.text = "Label 控件：可指定字体（内嵌或外部文件）、字号、字重、斜体与颜色";
+    // ---- 字体页：标签控件演示（字号 / 字重 / 斜体 / 颜色）----
+    label_demo_caption_.text = "Label 控件：可指定字体、字号、字重、斜体与颜色";
     label_demo_caption_.style = TextStyle::Caption;
     label_demo_caption_.role = TextRole::Secondary;
 
@@ -403,34 +409,25 @@ void Gallery::build_widgets() {
         FontWeight weight;
         bool italic;
         TextRole role;
-        bool external;
     } demo_specs[] = {
-        {"Label · 14 · Regular · Primary", 14.0f, FontWeight::Regular, false, TextRole::Primary,
-         false},
-        {"Label · 20 · SemiBold · Accent", 20.0f, FontWeight::SemiBold, false, TextRole::Accent,
-         false},
-        {"Label · 16 · Light · Secondary", 16.0f, FontWeight::Light, false, TextRole::Secondary,
-         false},
-        {"Label · 18 · Italic（合成斜体）", 18.0f, FontWeight::Regular, true, TextRole::Primary,
-         false},
-        {"Label · 15 · 外部字体 JetBrains Mono", 15.0f, FontWeight::Regular, false,
-         TextRole::Primary, true},
+        {"Label · 14 · Regular · Primary", 14.0f, FontWeight::Regular, false, TextRole::Primary},
+        {"Label · 20 · SemiBold · Accent", 20.0f, FontWeight::SemiBold, false, TextRole::Accent},
+        {"Label · 16 · Light · Secondary", 16.0f, FontWeight::Light, false, TextRole::Secondary},
+        {"Label · 18 · Italic（合成斜体）", 18.0f, FontWeight::Regular, true, TextRole::Primary},
     };
     for (const auto& spec : demo_specs) {
         Label label;
         label.text = spec.text;
         label.size = spec.size;
         label.weight = spec.weight;
+        // 示例自带字重：显式给字体，才能真的看到 Light / SemiBold 的差异。
+        label.face = spec.weight == FontWeight::Light      ? kFaceLight
+                     : spec.weight == FontWeight::SemiBold ? kFaceSemiBold
+                                                           : -1;
+        label.lock_face = true;
         label.italic = spec.italic;
         label.role = spec.role;
         label.style = TextStyle::Body;
-        if (spec.external) {
-            if (!external_font_.empty()) {
-                label.font_file = external_font_;
-            } else if (!external_font_asset_.empty()) {
-                label.font_asset = external_font_asset_;
-            }
-        }
         label_demo_.push_back(label);
     }
 
@@ -479,10 +476,33 @@ void Gallery::set_page(Page page, double now) {
     page_ = page;
     nav_.set_selected(static_cast<int>(page), now, scale_);
     close_panels(now);
-    focus_.clear();
+    refresh_focus_targets();
     // 换页从顶部开始看。
     page_scroll_.bar.set_value(0.0);
     page_content_h_ = 0.0f;
+}
+
+void Gallery::refresh_focus_targets() {
+    // 只登记当前页面的可聚焦控件。其他页面的控件还在内存里，但布局停在上次访问时，
+    // 参与命中就会出现「点在输入框里、焦点却给了别页的滑块」，键盘输入时好时坏。
+    focus_.reset();
+    switch (page_) {
+        case Page::TextBox:
+            for (TextBox& box : boxes_) {
+                focus_.add(&box);
+            }
+            break;
+        case Page::Slider:
+            for (Slider& slider : sliders_) {
+                focus_.add(&slider);
+            }
+            break;
+        case Page::Icons:
+            focus_.add(&icon_search_);
+            break;
+        default:
+            break;
+    }
 }
 
 void Gallery::toggle_theme(double now) {
@@ -602,6 +622,9 @@ void Gallery::layout(double now) {
             break;
         case Page::Slider:
             content_bottom = layout_slider(top, s);
+            break;
+        case Page::Progress:
+            content_bottom = layout_progress(top, s);
             break;
         case Page::Canvas:
             content_bottom = layout_canvas(top, s);
@@ -773,6 +796,27 @@ float Gallery::layout_slider(float top, float s) {
     return note_.rect.bottom();
 }
 
+float Gallery::layout_progress(float top, float s) {
+    const Theme& theme = themes_.theme();
+    float y = top;
+    const float label_w = kSliderLabelWidth * s;
+    for (ProgressBar& bar : progress_bars_) {
+        bar.measure(text_, theme, s);
+        bar.place(page_x_, y, label_w, s);
+        y += bar.rect.h + kRowGap * s;
+    }
+
+    note_.text =
+        "确定型按 value 填充强调色（0..1）并可显示百分比；不确定型无需外部计时，滑块由绘制时刻"
+        "驱动向右拉开再收拢。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
+}
+
 float Gallery::layout_canvas(float top, float s) {
     const Theme& theme = themes_.theme();
     const float gap = kRowGap * s;
@@ -925,7 +969,6 @@ float Gallery::layout_about(float top, float s) {
     about_os_value_.layout(text_, theme, s, page_x_ + kInfoLabelWidth * s, row_y, 0.0f);
 
     note_.text = "Rendering: SDL3 + self-written CPU rasterizer · C++20 · MIT License";
-    note_.face = kFaceMono;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
@@ -1025,6 +1068,12 @@ void Gallery::draw_page(const Context& ctx) {
             }
             note_.draw(ctx);
             break;
+        case Page::Progress:
+            for (const ProgressBar& bar : progress_bars_) {
+                bar.draw(ctx);
+            }
+            note_.draw(ctx);
+            break;
         case Page::Canvas:
             canvas_clear_.draw(ctx);
             canvas_undo_.draw(ctx);
@@ -1095,6 +1144,8 @@ std::string Gallery::page_title() const {
             return "开关";
         case Page::Slider:
             return "滑块";
+        case Page::Progress:
+            return "加载条";
         case Page::Canvas:
             return "画板";
         case Page::Fonts:
@@ -1125,6 +1176,9 @@ std::string Gallery::page_caption() const {
         case Page::Slider:
             return "Slider · 轨道 4 / 圆角 2 · 手柄直径 20（内点 12 → 悬停 14 → 按下 10）· "
                    "点击跳转 / 拖拽逐格步进 / 方向键 / Home / End";
+        case Page::Progress:
+            return "ProgressBar · 轨道 4 / 圆角 2 · 确定型按 value 填充 · 可选百分比 · "
+                   "不确定态向右拉开 / 收拢";
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
         case Page::Canvas:
