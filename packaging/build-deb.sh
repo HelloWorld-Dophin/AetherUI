@@ -3,10 +3,12 @@
 # 运行时依赖由 dpkg-shlibdeps 从 ELF 里自动推导。
 #
 # 用法：packaging/build-deb.sh [版本号]
-#   版本号默认 0.1.0+<短 SHA>；产物：build-deb/<包名>_<版本>_<架构>.deb
+#   版本号默认 0.1.0+<短 SHA>；产物：build-deb/<标签>_<版本>_<架构>.deb
 # 环境变量：
-#   AETHERUI_PKG_NAME  包名与安装名，默认 aetherui；Wayland 版填 aetherui-wayland
-#   AETHERUI_WAYLAND   ON/OFF，默认 ON（Wayland 原生上屏；OFF 为 X11 版）
+#   AETHERUI_PKG_NAME   包名与安装名，默认 aetherui；Wayland 版填 aetherui-wayland
+#   AETHERUI_PKG_LABEL  产物文件名前缀，默认同包名；Debian 包名只能小写，
+#                       所以对外文件名用 AetherUI-DEMO-X11 这类标签，包名保持小写
+#   AETHERUI_WAYLAND    ON/OFF，默认 ON（Wayland 原生上屏；OFF 为 X11 版）
 # 依赖（Ubuntu）：build-essential cmake ninja-build dpkg-dev，以及 cpp/third_party 下的 SDL3 / FreeType。
 set -euo pipefail
 
@@ -16,8 +18,9 @@ ARCH=$(dpkg --print-architecture)
 BUILD=${BUILD_DIR:-$ROOT/build-deb}
 STAGE=$BUILD/stage
 PKG_NAME=${AETHERUI_PKG_NAME:-aetherui}
+PKG_LABEL=${AETHERUI_PKG_LABEL:-$PKG_NAME}
 WAYLAND=${AETHERUI_WAYLAND:-ON}
-PKG=$STAGE/${PKG_NAME}_${VERSION}_${ARCH}
+PKG=$STAGE/${PKG_LABEL}_${VERSION}_${ARCH}
 
 echo "==> 配置（$PKG_NAME $VERSION / $ARCH / wayland=$WAYLAND）"
 cmake -S "$ROOT/cpp" -B "$BUILD" -G Ninja \
@@ -95,6 +98,6 @@ exit 0
 EOF
 chmod 755 "$PKG/DEBIAN/postinst"
 
-rm -f "$BUILD/${PKG_NAME}_${VERSION}_${ARCH}.deb"
-dpkg-deb --build --root-owner-group "$PKG" "$BUILD/${PKG_NAME}_${VERSION}_${ARCH}.deb"
+rm -f "$BUILD/${PKG_LABEL}_${VERSION}_${ARCH}.deb"
+dpkg-deb --build --root-owner-group "$PKG" "$BUILD/${PKG_LABEL}_${VERSION}_${ARCH}.deb"
 ls -lh "$BUILD"/*.deb
