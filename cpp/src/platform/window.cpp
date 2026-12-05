@@ -107,6 +107,14 @@ Window::~Window() { destroy(); }
 
 bool Window::create(const char* title, int width, int height) {
 #if !defined(_WIN32)
+#if defined(AETHERUI_ENABLE_WAYLAND)
+    // SDL 3.2 的后端顺序把 X11 排在 Wayland 前面：只要 DISPLAY 能连上，就绝不尝试
+    // Wayland。DDE 从启动器经 systemd 单元拉起时，DISPLAY=:1 那条 Xwayland 连接
+    // 往往建立后立刻被断开（stderr: X connection to :1 broken），程序随即退出。
+    // 本包就是 Wayland 专用，直接锁死后端，不回落到 X11。
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland");
+    prepare_wayland_environment();
+#endif
     // X11 下 SDL 默认给窗口打 _NET_WM_BYPASS_COMPOSITOR，合成器会把窗口直接上屏；
     // DDE（deepin 25）会因此把任务栏与桌面从合成层里摘掉，表现为「桌面消失」。
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");

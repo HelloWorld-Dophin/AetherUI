@@ -2,11 +2,14 @@
 
 #if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
 // 用 memfd 建 shm 池：fd 关掉也不影响已经映射的页，合成器取的是同一块内存。
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstring>
+#include <string>
 
 #include <SDL3/SDL.h>
 #include <wayland-client.h>
@@ -30,6 +33,52 @@ SDL_HitTestResult SDLCALL hit_test_thunk(SDL_Window*, const SDL_Point* area, voi
 
 }  // namespace
 #endif
+
+void prepare_wayland_environment() {
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
+    // 正常桌面会话已经有连接信息，直接沿用。
+    const char* display = SDL_getenv("WAYLAND_DISPLAY");
+    if (display != nullptr && display[0] != '\0') {
+        return;
+    }
+    std::string runtime;
+    if (const char* dir = SDL_getenv("XDG_RUNTIME_DIR"); dir != nullptr && dir[0] != '\0') {
+        runtime = dir;
+    } else {
+        runtime = "/run/user/" + std::to_string(static_cast<unsigned>(getuid()));
+        SDL_setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
+    }
+    DIR* handle = opendir(runtime.c_str());
+    if (handle == nullptr) {
+        return;
+    }
+    // 标准命名（wayland-0）优先，其次是 treeland.socket 这类合成器自定的名字。
+    std::string fallback;
+    while (const dirent* entry = readdir(handle)) {
+        const std::string name = entry->d_name;
+        if (name.size() <= 7 || name.compare(name.size() - 7, 7, ".socket") != 0) {
+            continue;
+        }
+        struct stat info {};
+        const std::string path = runtime + "/" + name;
+        if (stat(path.c_str(), &info) != 0 || !S_ISSOCK(info.st_mode)) {
+            continue;
+        }
+        if (name.rfind("wayland-", 0) == 0) {
+            SDL_setenv("WAYLAND_DISPLAY", name.c_str(), 1);
+            closedir(handle);
+            return;
+        }
+        if (fallback.empty()) {
+            fallback = name;
+        }
+    }
+    closedir(handle);
+    if (!fallback.empty()) {
+        SDL_setenv("WAYLAND_DISPLAY", fallback.c_str(), 1);
+    }
+#endif
+}
 
 WaylandSurface::WaylandSurface() = default;
 

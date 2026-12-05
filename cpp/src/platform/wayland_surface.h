@@ -1,4 +1,4 @@
-//! Wayland 的平台特化层：上屏、命中测试（窗口拖动/边缘缩放）。
+﻿//! Wayland 的平台特化层：上屏、命中测试（窗口拖动/边缘缩放）。
 //!
 //! SDL 3.2 的 Wayland 后端没有窗口 framebuffer，`SDL_GetWindowSurface` 会退化成
 //! renderer + EGL（Mesa 的 dmabuf）；treeland 导入这类 buffer 失败会直接断开连接。
@@ -21,6 +21,13 @@ struct wl_buffer;
 struct wl_registry;
 
 namespace aether {
+
+/// 在 SDL_Init 之前补齐 Wayland 连接所需的变量。
+///
+/// SSH 登录的 shell 没有图形会话环境：`WAYLAND_DISPLAY` 为空、`XDG_RUNTIME_DIR`
+/// 往往也没设。这里从运行目录里挑一个 wayland socket 顶上，省得手动 export。
+/// 非 Wayland 构建下是空函数。
+void prepare_wayland_environment();
 
 class WaylandSurface {
 public:
