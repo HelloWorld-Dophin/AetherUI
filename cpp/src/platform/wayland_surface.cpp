@@ -8,6 +8,7 @@
 
 #include <cstring>
 
+#include <SDL3/SDL.h>
 #include <wayland-client.h>
 #endif
 
@@ -18,6 +19,15 @@ namespace {
 
 constexpr uint32_t kBytesPerPixel = 4;
 
+/// SDL 的命中测试回调（Wayland）：只做类型转换，判定在 hit_test_region。
+SDL_HitTestResult SDLCALL hit_test_thunk(SDL_Window*, const SDL_Point* area, void* data) {
+    if (area == nullptr || data == nullptr) {
+        return SDL_HITTEST_NORMAL;
+    }
+    const auto* self = static_cast<const WaylandSurface*>(data);
+    return static_cast<SDL_HitTestResult>(self->hit_test_region(area->x, area->y));
+}
+
 }  // namespace
 #endif
 
@@ -25,27 +35,88 @@ WaylandSurface::WaylandSurface() = default;
 
 WaylandSurface::~WaylandSurface() { destroy(); }
 
-bool WaylandSurface::attach(void* display, void* surface) {
+bool WaylandSurface::attach(SDL_Window* window) {
 #if defined(__linux__)
     destroy();
-    display_ = static_cast<struct wl_display*>(display);
-    surface_ = static_cast<struct wl_surface*>(surface);
-    if (display_ == nullptr || surface_ == nullptr) {
-        display_ = nullptr;
-        surface_ = nullptr;
+    if (window == nullptr) {
         return false;
     }
-    if (!bind_shm()) {
+    const char* driver = SDL_GetCurrentVideoDriver();
+    if (driver == nullptr || std::strcmp(driver, "wayland") != 0) {
+        return false;
+    }
+    SDL_PropertiesID props = SDL_GetWindowProperties(window);
+    display_ = static_cast<struct wl_display*>(
+        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr));
+    surface_ = static_cast<struct wl_surface*>(
+        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr));
+    if (display_ == nullptr || surface_ == nullptr || !bind_shm()) {
         destroy();
         return false;
     }
+    window_ = window;
     // 像素缓冲按物理像素提交，缩放交给合成器按 1:1 处理。
     wl_surface_set_buffer_scale(surface_, 1);
+    // Wayland 没有「客户端自己挪窗口」：命中标题栏 / 边缘后由合成器 move / resize，
+    // 命中时 SDL 会吞掉那次按下，所以区域必须由界面层给准（排除窗口按钮）。
+    SDL_SetWindowHitTest(window, hit_test_thunk, this);
     return true;
 #else
-    (void)display;
-    (void)surface;
+    (void)window;
     return false;
+#endif
+}
+
+int WaylandSurface::hit_test_region(int x, int y) const {
+#if defined(__linux__)
+    if (surface_ == nullptr) {
+        return 0;
+    }
+    int logical_w = 0;
+    int logical_h = 0;
+    SDL_GetWindowSize(window_, &logical_w, &logical_h);
+    const float lx = static_cast<float>(x);
+    const float ly = static_cast<float>(y);
+    // 8px 边缘拉伸区（与 Window 的 kResizeBorder 保持一致）。
+    constexpr float kEdge = 6.0f;
+    if (logical_w > 0 && logical_h > 0) {
+        const bool left = lx < kEdge;
+        const bool right = lx > static_cast<float>(logical_w) - kEdge;
+        const bool top = ly < kEdge;
+        const bool bottom = ly > static_cast<float>(logical_h) - kEdge;
+        if (top && left) {
+            return 2;  // SDL_HITTEST_RESIZE_TOPLEFT
+        }
+        if (top && right) {
+            return 4;  // SDL_HITTEST_RESIZE_TOPRIGHT
+        }
+        if (bottom && left) {
+            return 8;  // SDL_HITTEST_RESIZE_BOTTOMLEFT
+        }
+        if (bottom && right) {
+            return 6;  // SDL_HITTEST_RESIZE_BOTTOMRIGHT
+        }
+        if (top) {
+            return 3;  // SDL_HITTEST_RESIZE_TOP
+        }
+        if (bottom) {
+            return 7;  // SDL_HITTEST_RESIZE_BOTTOM
+        }
+        if (left) {
+            return 9;  // SDL_HITTEST_RESIZE_LEFT
+        }
+        if (right) {
+            return 5;  // SDL_HITTEST_RESIZE_RIGHT
+        }
+    }
+    // 界面层给的是物理像素，SDL 给的是逻辑点。
+    const Rect drag{drag_area_.x / scale_, drag_area_.y / scale_, drag_area_.w / scale_,
+                    drag_area_.h / scale_};
+    return drag.contains(lx, ly) ? 1 : 0;  // SDL_HITTEST_DRAGGABLE
+#else
+    (void)x;
+    (void)y;
+    return 0;
 #endif
 }
 
@@ -60,6 +131,7 @@ void WaylandSurface::destroy() {
         registry_ = nullptr;
     }
     shm_ = nullptr;
+    window_ = nullptr;
     // display / surface 归 SDL 所有，这里只丢引用。
     surface_ = nullptr;
     display_ = nullptr;

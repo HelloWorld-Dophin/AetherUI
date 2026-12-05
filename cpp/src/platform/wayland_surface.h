@@ -1,16 +1,19 @@
-﻿//! Wayland 原生上屏：把 CPU 光栅结果装进 wl_shm buffer 直接提交给合成器。
+//! Wayland 的平台特化层：上屏、命中测试（窗口拖动/边缘缩放）。
 //!
 //! SDL 3.2 的 Wayland 后端没有窗口 framebuffer，`SDL_GetWindowSurface` 会退化成
 //! renderer + EGL（Mesa 的 dmabuf）；treeland 导入这类 buffer 失败会直接断开连接。
-//! 这里只借 SDL 建窗口、处理输入，像素自己用 wl_shm 提交，完全不碰 GPU。
+//! 所以像素自己用 wl_shm 提交，完全不碰 GPU；拖动则利用 SDL 的命中测试把区域
+//! 交给合成器做 xdg_toplevel_move / resize。Window 只按 active() 走分支。
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
+#include "gfx/geometry.h"
 #include "gfx/surface.h"
 
+struct SDL_Window;
 struct wl_display;
 struct wl_surface;
 struct wl_shm;
@@ -27,10 +30,21 @@ public:
     WaylandSurface(const WaylandSurface&) = delete;
     WaylandSurface& operator=(const WaylandSurface&) = delete;
 
-    /// 绑定 SDL 给出的 wl_display / wl_surface（xdg_toplevel 角色已由 SDL 建好）。
-    bool attach(void* display, void* surface);
+    /// 绑定 SDL 窗口：不是 Wayland 后端时返回 false，且不留下任何状态。
+    /// 成功后会接管上屏（wl_shm）并注册拖动/缩放的命中测试。
+    bool attach(SDL_Window* window);
     void destroy();
-    bool valid() const { return surface_ != nullptr; }
+    /// 只有真正绑定了 wl_shm 才算启用，绑定失败时 Window 会退回 SDL 的表面路径。
+    bool active() const { return surface_ != nullptr; }
+
+    /// 可拖动区域（物理像素，一般是标题栏去掉右侧窗口按钮的部分）。
+    void set_drag_area(const Rect& area) { drag_area_ = area; }
+    void set_scale(float scale) { scale_ = scale > 0.0f ? scale : 1.0f; }
+
+    /// 命中测试（窗口逻辑坐标）。返回值是 SDL_HITTEST_* 的枚举序号：
+    /// 0 普通、1 可拖动、2..9 八向缩放，顺序与 SDL_HitTestResult 一致。
+    /// 公开只是为了给 SDL 的回调转发用，界面层不要直接调。
+    int hit_test_region(int x, int y) const;
 
     /// 取本帧可写的像素缓冲（尺寸变化时重建 wl_buffer）。
     Surface begin(int width, int height);
@@ -63,9 +77,14 @@ private:
     struct wl_surface* surface_ = nullptr;
     struct wl_shm* shm_ = nullptr;
     struct wl_registry* registry_ = nullptr;
+    /// 命中测试要问窗口当前逻辑尺寸（拉伸过程中 buffer 尺寸可能滞后一帧）。
+    SDL_Window* window_ = nullptr;
     /// 双缓冲：合成器还没 release 的槽不能改写，否则画面会撕裂。
     Slot slots_[2];
     Slot* current_ = nullptr;
+    /// 可拖动区域（物理像素），每次排版由界面层刷新。
+    Rect drag_area_{};
+    float scale_ = 1.0f;
 };
 
 }  // namespace aether

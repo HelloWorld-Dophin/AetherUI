@@ -50,14 +50,9 @@ public:
     // ---- 无边框窗口的窗口级操作（标题栏本身由界面层绘制）----
     /// 在标题栏按下时调用：后续鼠标移动会拖动窗口，直到松开。
     void begin_drag();
-    /// Wayland 专用：声明可拖动区域（物理像素，通常是标题栏去掉右侧窗口按钮的那段）。
-    /// Wayland 不允许客户端自己挪窗口，拖动/缩放只能交给合成器：SDL 在指针移动时
-    /// 回调命中测试，命中可拖动区域就自己发起 xdg_toplevel_move / resize，并吞掉那次按下。
+    /// 声明可拖动区域（物理像素，通常是标题栏去掉右侧窗口按钮的那段）。
+    /// Wayland 由合成器负责拖动，这里把区域转给平台层；其它平台忽略。
     void set_drag_area(float x, float y, float w, float h);
-    /// 命中测试（窗口逻辑坐标）。返回值是 SDL_HITTEST_* 的枚举序号：
-    /// 0 普通、1 可拖动、2..9 八向缩放，顺序与 SDL_HitTestResult 一致。
-    /// 平台的 SDL 回调在 window.cpp 里转成枚举，所以头文件不必依赖 SDL。
-    int hit_test_region(int x, int y) const;
     void minimize();
     void toggle_maximize();
     bool maximized() const;
@@ -137,12 +132,8 @@ private:
     float scale_ = 1.0f;
     Distro distro_ = Distro::Other;
     Present present_ = Present::Surface;
-    /// 当前视频后端是 Wayland：拖动/缩放交给合成器，像素走 wl_shm 直接上屏。
-    bool wayland_ = false;
-    /// Wayland 的像素通路（SDL 的窗口表面会退化成 EGL/dmabuf，treeland 不认）。
+    /// Wayland 的平台特化（上屏 + 拖动/缩放命中测试），非 Wayland 时 active() 为 false。
     WaylandSurface wayland_frame_;
-    /// 可拖动区域（物理像素），每次排版由界面层刷新。
-    Rect drag_area_{};
     /// 没有 alpha 也没有形状裁剪的窗口（X11 用 AETHERUI_X11_NO_ALPHA=1 时）。
     bool opaque_frame_ = false;
     float corner_radius_ = 0.0f;
