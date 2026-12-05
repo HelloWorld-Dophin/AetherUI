@@ -228,4 +228,24 @@ void Painter::blit_alpha(int x, int y, const uint8_t* src, int w, int h, int str
     }
 }
 
+void Painter::blit_premultiplied(int x, int y, const uint32_t* src, int w, int h, int stride) {
+    if (src == nullptr || w <= 0 || h <= 0) {
+        return;
+    }
+    const Recti area = intersect(Recti{x, y, w, h}, clip_);
+    if (area.empty()) {
+        return;
+    }
+    for (int yy = area.y; yy < area.bottom(); ++yy) {
+        const uint32_t* srow = src + static_cast<size_t>(yy - y) * stride;
+        uint32_t* drow = target_.row(yy);
+        for (int xx = area.x; xx < area.right(); ++xx) {
+            const uint32_t p = srow[xx - x];
+            if ((p >> 24) != 0) {
+                blend(drow[xx], p, 1.0f);
+            }
+        }
+    }
+}
+
 }  // namespace aether

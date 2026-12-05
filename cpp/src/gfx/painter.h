@@ -46,6 +46,9 @@ public:
     /// 单通道 alpha 位图叠加（字形、图标蒙版）。
     void blit_alpha(int x, int y, const uint8_t* src, int w, int h, int stride, Color c);
 
+    /// 预乘 ARGB 位图按 src-over 合成（多色图层，如画板离屏层）。
+    void blit_premultiplied(int x, int y, const uint32_t* src, int w, int h, int stride);
+
 private:
     Surface& target_;
     Recti clip_;

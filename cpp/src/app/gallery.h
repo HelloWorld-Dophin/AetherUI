@@ -160,12 +160,15 @@ private:
     /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
     std::vector<Slider> sliders_;
 
-    /// 画板演示：画布 + 清空 / 撤销 / 橡皮 / 笔粗。
+    /// 画板演示：画布 + 清空 / 撤销 / 橡皮 / 笔粗 + 颜色按钮。
     Canvas canvas_;
     Button canvas_clear_;
     Button canvas_undo_;
     ToggleSwitch canvas_eraser_;
     Slider canvas_width_;
+    std::vector<Color> canvas_palette_;
+    std::vector<Button> canvas_colors_;
+    int canvas_color_index_ = 0;
 
     /// 图标页搜索框（右侧为内嵌放大镜），按名称过滤图标卡片。
     TextBox icon_search_;

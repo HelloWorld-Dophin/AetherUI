@@ -310,14 +310,27 @@ void Gallery::build_widgets() {
         focus_.add(&slider);
     }
 
-    // ---- 画板 ----
+    // ---- 画板：画布只提供绘制接口，工具全部由现有控件拼装 ----
     canvas_.radius = theme.radius_card;
-    canvas_.brush_width = 3.0f;
-    canvas_.palette = {
+    canvas_.set_brush_width(3.0f);
+    canvas_palette_ = {
         color_hex(0x1B1B1B), color_hex(0xFFFFFF), color_hex(0xE53935),
         color_hex(0xFB8C00), color_hex(0x43A047), color_hex(0x1E88E5),
     };
-    canvas_.brush = canvas_.palette[0];
+    const char* color_names[] = {"黑", "白", "红", "橙", "绿", "蓝"};
+    canvas_colors_.resize(canvas_palette_.size());
+    for (size_t i = 0; i < canvas_palette_.size(); ++i) {
+        Button& button = canvas_colors_[i];
+        button.label = color_names[i];
+        button.compact = false;
+        button.on_click = [this, i]() {
+            canvas_color_index_ = static_cast<int>(i);
+            canvas_.set_brush_color(canvas_palette_[i]);
+            canvas_eraser_.on = false;
+        };
+    }
+    canvas_.set_brush_color(canvas_palette_[0]);
+
     canvas_clear_.label = "清空";
     canvas_clear_.on_click = [this]() { canvas_.clear(); };
     canvas_undo_.label = "撤销";
@@ -771,17 +784,28 @@ float Gallery::layout_canvas(float top, float s) {
     const float tools_h = std::max(canvas_clear_.rect.h, canvas_eraser_.rect.h);
     y += tools_h + gap;
 
+    // 颜色：一组标准按钮，当前色用 Primary 外观标示。
+    float color_x = page_x_;
+    for (size_t i = 0; i < canvas_colors_.size(); ++i) {
+        Button& button = canvas_colors_[i];
+        button.primary = static_cast<int>(i) == canvas_color_index_;
+        button.measure(text_, theme, s);
+        button.place(color_x, y);
+        color_x += button.rect.w + gap;
+    }
+    y += canvas_clear_.rect.h + gap;
+
     canvas_width_.measure(text_, theme, s);
     canvas_width_.place(page_x_, y, kSliderLabelWidth * s, s);
     y += canvas_width_.rect.h + gap;
 
     // 工具状态同步给画布。
-    canvas_.eraser = canvas_eraser_.on;
-    canvas_.brush_width = 1.0f + canvas_width_.value * 29.0f;
+    canvas_.set_eraser(canvas_eraser_.on);
+    canvas_.set_brush_width(1.0f + canvas_width_.value * 29.0f);
     canvas_.rect = Rect{page_x_, y, content_w_, kCanvasHeight * s};
     y = canvas_.rect.bottom() + kSectionGap * s;
 
-    note_.text = "在画布内按住左键即可绘制，右上角调色板切换颜色；撤销只回退最后一笔。";
+    note_.text = "在画布内按住左键即可绘制，颜色用上方按钮切换；橡皮是真正的擦除，会露出画布底色。";
     note_.face = kFaceRegular;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Secondary;
@@ -998,6 +1022,9 @@ void Gallery::draw_page(const Context& ctx) {
             canvas_clear_.draw(ctx);
             canvas_undo_.draw(ctx);
             canvas_eraser_.draw(ctx);
+            for (const Button& button : canvas_colors_) {
+                button.draw(ctx);
+            }
             canvas_width_.draw(ctx);
             canvas_.draw(ctx);
             note_.draw(ctx);
@@ -1094,8 +1121,8 @@ std::string Gallery::page_caption() const {
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
         case Page::Canvas:
-            return "Canvas · 自由绘制 · 笔迹按折线记录（颜色 / 线宽 / 橡皮）· 调色板 + 撤销 / 清空 · "
-                   "当前 " +
+            return "Canvas · 只提供画布与绘制 / 颜色 / 粗细 / 橡皮接口 · 工具全部由按钮、开关、滑块"
+                   "拼装 · 当前 " +
                    std::to_string(canvas_.stroke_count()) + " 笔";
         case Page::Icons: {
             if (!icon_search_.text.empty()) {
@@ -1185,6 +1212,7 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 canvas_undo_.handle_event(event, ui);
                 canvas_eraser_.handle_event(event, ui);
                 canvas_width_.handle_event(event, ui);
+                forward_events(canvas_colors_, event, ui);
                 break;
             case Page::Icons:
                 icon_search_.handle_event(event, ui);

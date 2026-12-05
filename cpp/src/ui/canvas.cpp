@@ -6,40 +6,111 @@
 namespace aether {
 namespace {
 
-constexpr float kPaletteDot = 20.0f;
-constexpr float kPaletteGap = 8.0f;
-constexpr float kPaletteInset = 8.0f;
-constexpr float kPaletteMargin = 12.0f;
 /// 相邻采样点的最小间距（逻辑点），避免折线过密白费光栅。
 constexpr float kMinStep = 1.5f;
 
-}  // namespace
-
-Rect Canvas::palette_rect(float s) const {
-    if (palette.empty()) {
-        return Rect{};
+/// 把以 (cx, cy) 为圆心、半径 r 的圆内像素清零（橡皮用，硬边）。
+void erase_disc(uint32_t* pixels, int w, int h, float cx, float cy, float r) {
+    const int x0 = std::max(0, static_cast<int>(std::floor(cx - r)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(cy - r)));
+    const int x1 = std::min(w, static_cast<int>(std::ceil(cx + r)) + 1);
+    const int y1 = std::min(h, static_cast<int>(std::ceil(cy + r)) + 1);
+    const float r2 = r * r;
+    for (int y = y0; y < y1; ++y) {
+        const float dy = static_cast<float>(y) + 0.5f - cy;
+        uint32_t* row = pixels + static_cast<size_t>(y) * w;
+        for (int x = x0; x < x1; ++x) {
+            const float dx = static_cast<float>(x) + 0.5f - cx;
+            if (dx * dx + dy * dy <= r2) {
+                row[x] = 0;
+            }
+        }
     }
-    const float dot = kPaletteDot * s;
-    const float gap = kPaletteGap * s;
-    const float inset = kPaletteInset * s;
-    const auto count = static_cast<float>(palette.size());
-    const float w = count * dot + (count - 1.0f) * gap + inset * 2.0f;
-    const float h = dot + inset * 2.0f;
-    const float margin = kPaletteMargin * s;
-    return Rect{rect.right() - w - margin, rect.y + margin, w, h};
 }
 
-Rect Canvas::palette_item(int index, float s) const {
-    const Rect box = palette_rect(s);
-    const float dot = kPaletteDot * s;
-    const float step = dot + kPaletteGap * s;
-    return Rect{box.x + kPaletteInset * s + static_cast<float>(index) * step,
-                box.y + kPaletteInset * s, dot, dot};
+/// 沿线段按圆盘擦除。
+void erase_segment(uint32_t* pixels, int w, int h, float x0, float y0, float x1, float y1,
+                   float r) {
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    const float step = std::max(r * 0.5f, 1.0f);
+    const int count = std::max(1, static_cast<int>(std::ceil(len / step)));
+    for (int i = 0; i <= count; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(count);
+        erase_disc(pixels, w, h, x0 + dx * t, y0 + dy * t, r);
+    }
+}
+
+}  // namespace
+
+void Canvas::clear() {
+    strokes_.clear();
+    drawing_ = false;
+    std::fill(layer_.begin(), layer_.end(), 0u);
 }
 
 void Canvas::undo() {
     if (!strokes_.empty()) {
         strokes_.pop_back();
+        layer_scale_ = 0.0f;  // 强制下一帧重建
+    }
+}
+
+void Canvas::rebuild(float s) const {
+    const int w = std::max(1, static_cast<int>(std::ceil(rect.w)));
+    const int h = std::max(1, static_cast<int>(std::ceil(rect.h)));
+    layer_.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0u);
+    layer_w_ = w;
+    layer_h_ = h;
+    layer_scale_ = s;
+    for (const Stroke& stroke : strokes_) {
+        replay(stroke, s);
+    }
+}
+
+void Canvas::replay_segment(const Stroke& stroke, size_t from, float s) const {
+    if (from == 0 || from >= stroke.points.size()) {
+        return;
+    }
+    const Point& a = stroke.points[from - 1];
+    const Point& b = stroke.points[from];
+    const float ax = a.x * static_cast<float>(layer_w_);
+    const float ay = a.y * static_cast<float>(layer_h_);
+    const float bx = b.x * static_cast<float>(layer_w_);
+    const float by = b.y * static_cast<float>(layer_h_);
+    const float width = std::max(stroke.width * s, 1.0f);
+
+    if (stroke.eraser) {
+        erase_segment(layer_.data(), layer_w_, layer_h_, ax, ay, bx, by, width * 0.5f);
+        return;
+    }
+    Surface surface(layer_.data(), layer_w_, layer_h_, layer_w_);
+    Painter painter(surface);
+    painter.stroke_line(ax, ay, bx, by, width, stroke.color);
+}
+
+void Canvas::replay(const Stroke& stroke, float s) const {
+    if (stroke.points.empty()) {
+        return;
+    }
+    const float width = std::max(stroke.width * s, 1.0f);
+    const Point& p = stroke.points[0];
+    const float px = p.x * static_cast<float>(layer_w_);
+    const float py = p.y * static_cast<float>(layer_h_);
+
+    if (stroke.points.size() == 1) {
+        if (stroke.eraser) {
+            erase_disc(layer_.data(), layer_w_, layer_h_, px, py, width * 0.5f);
+        } else {
+            Surface surface(layer_.data(), layer_w_, layer_h_, layer_w_);
+            Painter painter(surface);
+            painter.fill_circle(px, py, width * 0.5f, stroke.color);
+        }
+        return;
+    }
+    for (size_t i = 1; i < stroke.points.size(); ++i) {
+        replay_segment(stroke, i, s);
     }
 }
 
@@ -49,24 +120,22 @@ bool Canvas::handle_event(const Event& event, const UiContext& ui) {
             if (event.key != 1 || !hit_test(event.x, event.y)) {
                 return false;
             }
-            // 先判调色板：命中就只换色，不落笔。
-            if (!palette.empty() && palette_rect(ui.s).contains(event.x, event.y)) {
-                for (int i = 0; i < static_cast<int>(palette.size()); ++i) {
-                    if (palette_item(i, ui.s).contains(event.x, event.y)) {
-                        palette_index = i;
-                        brush = palette[static_cast<size_t>(i)];
-                        eraser = false;
-                        return true;
-                    }
-                }
-                return true;
+            if (rect.w <= 0.0f || rect.h <= 0.0f) {
+                return false;
+            }
+            // 落笔即确保离屏层与当前尺寸一致。
+            if (layer_w_ != static_cast<int>(std::ceil(rect.w)) ||
+                layer_h_ != static_cast<int>(std::ceil(rect.h)) ||
+                std::abs(layer_scale_ - ui.s) > 0.001f) {
+                rebuild(ui.s);
             }
             Stroke stroke;
-            stroke.color = brush.a > 0.0f ? brush : ui.theme.accent_fill_default;
-            stroke.width = brush_width;
-            stroke.eraser = eraser;
-            stroke.points.push_back(Point{event.x, event.y});
+            stroke.color = brush_.a > 0.0f ? brush_ : ui.theme.accent_fill_default;
+            stroke.width = brush_width_;
+            stroke.eraser = eraser_;
+            stroke.points.push_back(Point{(event.x - rect.x) / rect.w, (event.y - rect.y) / rect.h});
             strokes_.push_back(std::move(stroke));
+            replay(strokes_.back(), ui.s);
             drawing_ = true;
             return true;
         }
@@ -76,13 +145,16 @@ bool Canvas::handle_event(const Event& event, const UiContext& ui) {
             }
             Stroke& stroke = strokes_.back();
             const Point& last = stroke.points.back();
-            const float dx = event.x - last.x;
-            const float dy = event.y - last.y;
+            const float last_x = rect.x + last.x * rect.w;
+            const float last_y = rect.y + last.y * rect.h;
+            const float dx = event.x - last_x;
+            const float dy = event.y - last_y;
             const float min_step = kMinStep * ui.s;
             if (dx * dx + dy * dy < min_step * min_step) {
                 return true;
             }
-            stroke.points.push_back(Point{event.x, event.y});
+            stroke.points.push_back(Point{(event.x - rect.x) / rect.w, (event.y - rect.y) / rect.h});
+            replay_segment(stroke, stroke.points.size() - 1, ui.s);
             return true;
         }
         case Event::Type::MouseUp: {
@@ -102,46 +174,21 @@ void Canvas::draw(const Context& ctx) const {
     const Theme& theme = ctx.theme;
     const float s = ctx.s;
     const float r = radius * s;
-    // 画布底色即卡片底色，橡皮用它覆盖笔迹。
-    const Color paper = theme.card_background;
 
-    painter.fill_round_rect(rect, r, paper);
-
-    if (!strokes_.empty()) {
-        const Recti saved = painter.clip();
-        painter.set_clip(intersect(saved, cover(rect)));
-        for (const Stroke& stroke : strokes_) {
-            const Color color = stroke.eraser ? paper : stroke.color;
-            const float width = std::max(stroke.width * s, 1.0f);
-            if (stroke.points.size() == 1) {
-                painter.fill_circle(stroke.points[0].x, stroke.points[0].y, width * 0.5f, color);
-                continue;
-            }
-            for (size_t i = 1; i < stroke.points.size(); ++i) {
-                painter.stroke_line(stroke.points[i - 1].x, stroke.points[i - 1].y,
-                                    stroke.points[i].x, stroke.points[i].y, width, color);
-            }
-        }
-        painter.set_clip(saved);
+    const int w = std::max(1, static_cast<int>(std::ceil(rect.w)));
+    const int h = std::max(1, static_cast<int>(std::ceil(rect.h)));
+    if (layer_w_ != w || layer_h_ != h || std::abs(layer_scale_ - s) > 0.001f) {
+        rebuild(s);
     }
 
-    // 调色板浮在笔迹之上，最后画。
-    if (!palette.empty()) {
-        const Rect box = palette_rect(s);
-        painter.fill_round_rect(box, 8.0f * s, with_alpha(theme.solid_background_base, 0.88f));
-        painter.stroke_round_rect(box, 8.0f * s, theme.stroke_thickness * s,
-                                  theme.card_stroke_default);
-        for (int i = 0; i < static_cast<int>(palette.size()); ++i) {
-            const Rect item = palette_item(i, s);
-            const float cx = item.x + item.w * 0.5f;
-            const float cy = item.y + item.h * 0.5f;
-            const float radius_px = item.w * 0.5f;
-            if (i == palette_index) {
-                painter.fill_circle(cx, cy, radius_px + 2.0f * s, theme.accent_fill_default);
-            }
-            painter.fill_circle(cx, cy, radius_px, palette[static_cast<size_t>(i)]);
-        }
-    }
+    painter.fill_round_rect(rect, r, theme.card_background);
+
+    const int origin_x = static_cast<int>(std::floor(rect.x));
+    const int origin_y = static_cast<int>(std::floor(rect.y));
+    const Recti saved = painter.clip();
+    painter.set_clip(intersect(saved, cover(rect)));
+    painter.blit_premultiplied(origin_x, origin_y, layer_.data(), layer_w_, layer_h_, layer_w_);
+    painter.set_clip(saved);
 
     painter.stroke_round_rect(rect, r, theme.stroke_thickness * s, theme.card_stroke_default);
 }
