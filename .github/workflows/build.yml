@@ -1,17 +1,14 @@
 name: build
 
-# 打 v* tag 时并行出三份产物并挂到 Release：
-#   aetherui-windows-x64.exe    Windows 单文件（字体与图标都编进 exe）
-#   aetherui_<版本>_amd64.deb   Linux X11 版
-#   aetherui-wayland_<版本>_amd64.deb   Linux Wayland 版（treeland，wl_shm 上屏）
-# 也可以在 Actions 页面手动 Run workflow 试跑（只出 artifact，不发 Release）。
+# 主用方式：Actions → build → Run workflow，填版本号，出三份产物（artifact 下载，不发 Release）。
+# 打 v* tag 时同样跑，并把产物挂到对应 Release。
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（只填基础版本，如 0.1.0；实际版本自动追加 +提交短 SHA）"
+        description: "版本号（只填基础版本，如 0.1.3；实际版本自动追加 +提交短 SHA）"
         required: false
-        default: "0.1.0"
+        default: "0.1.3"
         type: string
   push:
     tags: ["v*"]
