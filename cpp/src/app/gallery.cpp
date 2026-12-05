@@ -36,8 +36,8 @@ constexpr float kInfoLabelWidth = 88.0f;
 // 关于页的更新日志（最新的在前）。
 const ChangelogEntry kChangelog[] = {
     {"0.1.4", "2026-12-05",
-     "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放；"
-     "CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
+     "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
+     "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
     {"0.1.3", "2026-12-02", "滑块封装为 Slider 控件；exe 内嵌应用图标；修复 X11 任务栏图标闪动。"},
     {"0.1.2", "2026-11-29", "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"},
     {"0.1.1", "2026-11-28", "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"},
