@@ -36,6 +36,8 @@ rm -rf "$STAGE"
 mkdir -p "$PKG/DEBIAN"
 cmake --install "$BUILD" --prefix "$PKG/usr"
 # desktop / 图标都按包名命名：X11 版与 Wayland 版可以同时安装、各自出现在开始菜单。
+# 注意 sed 重定向不会建目录，applications 得先建出来。
+install -d "$PKG/usr/share/applications"
 sed "s/aetherui/$PKG_NAME/g" "$ROOT/packaging/aetherui.desktop" \
     > "$PKG/usr/share/applications/$PKG_NAME.desktop"
 # 应用图标是独立配色的品牌图标；内置的 Fluent 图标（如 sparkle.svg）是 #212121 单色，
