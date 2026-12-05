@@ -36,12 +36,14 @@ SDL_HitTestResult SDLCALL hit_test_thunk(SDL_Window*, const SDL_Point* area, voi
 }  // namespace
 #endif
 
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
 /// SDL 3.2 起 `SDL_getenv` 读的是 SDL 自己的环境副本，libwayland 仍读进程环境，
 /// 所以两边都要写，否则会出现「程序里 setenv 了、SDL 却说 wayland 不可用」。
 void set_env_both(const char* name, const char* value) {
     setenv(name, value, 1);
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, value, true);
 }
+#endif
 
 void prepare_wayland_environment() {
 #if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
