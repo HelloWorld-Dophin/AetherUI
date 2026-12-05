@@ -44,6 +44,8 @@ public:
     Gallery(TextRenderer& text, const std::string& title, const AppIcon& icon);
 
     void set_viewport(float width, float height, float scale);
+    /// 绑定窗口：布局时把标题栏的可拖动区域告诉窗口（Wayland 由合成器拖动窗口）。
+    void attach(Window& window) { window_ = &window; }
     void set_page(Page page, double now);
     Page page() const { return page_; }
 
@@ -132,6 +134,8 @@ private:
     TextRenderer& text_;
     ThemeManager themes_;
     Host host_;
+    /// 只用于把标题栏拖动区域同步给窗口，不参与事件分发。
+    Window* window_ = nullptr;
     FocusManager focus_;
     DropdownGroup dropdowns_group_;
 

@@ -99,6 +99,17 @@ void mask_corner(uint32_t* pixels, int stride, int x0, int y0, int size, float c
     }
 }
 
+#if !defined(_WIN32)
+/// SDL 的命中测试回调（Wayland）：只做类型转换，判定逻辑在 Window::hit_test_region。
+SDL_HitTestResult SDLCALL hit_test_thunk(SDL_Window*, const SDL_Point* area, void* data) {
+    if (area == nullptr || data == nullptr) {
+        return SDL_HITTEST_NORMAL;
+    }
+    const auto* window = static_cast<const Window*>(data);
+    return static_cast<SDL_HitTestResult>(window->hit_test_region(area->x, area->y));
+}
+#endif
+
 }  // namespace
 
 Window::Window() = default;
@@ -131,6 +142,16 @@ bool Window::create(const char* title, int width, int height) {
         SDL_Quit();
         return false;
     }
+#if !defined(_WIN32)
+    const char* driver = SDL_GetCurrentVideoDriver();
+    wayland_ = driver != nullptr && std::strcmp(driver, "wayland") == 0;
+    if (wayland_) {
+        // Wayland 没有「客户端自己挪窗口」这回事：能做的只有让合成器来 move/resize。
+        // SDL 在指针移动时回调命中测试，命中后自己发起 xdg_toplevel_move / resize，
+        // 并且**吞掉那次按下**，所以可拖动区域必须由界面层给准（标题栏去掉窗口按钮）。
+        SDL_SetWindowHitTest(window_, hit_test_thunk, this);
+    }
+#endif
     SDL_StartTextInput(window_);
     refresh_scale();
     // 发行版只探测一次（优先读缓存），界面层直接查询即可。
@@ -568,6 +589,56 @@ int Window::edge_at(float x, float y) const {
     return edges;
 }
 
+void Window::set_drag_area(float x, float y, float w, float h) {
+    drag_area_ = Rect{x, y, w, h};
+}
+
+int Window::hit_test_region(int x, int y) const {
+    if (window_ == nullptr) {
+        return 0;
+    }
+    int ww = 0;
+    int wh = 0;
+    SDL_GetWindowSize(window_, &ww, &wh);
+    const float lx = static_cast<float>(x);
+    const float ly = static_cast<float>(y);
+    // 最大化后没有可拉伸的边，但标题栏仍可拖动（合成器会自己还原）。
+    if (!maximized()) {
+        const bool left = lx < kResizeBorder;
+        const bool right = lx > static_cast<float>(ww) - kResizeBorder;
+        const bool top = ly < kResizeBorder;
+        const bool bottom = ly > static_cast<float>(wh) - kResizeBorder;
+        if (top && left) {
+            return 2;  // SDL_HITTEST_RESIZE_TOPLEFT
+        }
+        if (top && right) {
+            return 4;  // SDL_HITTEST_RESIZE_TOPRIGHT
+        }
+        if (bottom && left) {
+            return 8;  // SDL_HITTEST_RESIZE_BOTTOMLEFT
+        }
+        if (bottom && right) {
+            return 6;  // SDL_HITTEST_RESIZE_BOTTOMRIGHT
+        }
+        if (top) {
+            return 3;  // SDL_HITTEST_RESIZE_TOP
+        }
+        if (bottom) {
+            return 7;  // SDL_HITTEST_RESIZE_BOTTOM
+        }
+        if (left) {
+            return 9;  // SDL_HITTEST_RESIZE_LEFT
+        }
+        if (right) {
+            return 5;  // SDL_HITTEST_RESIZE_RIGHT
+        }
+    }
+    // 界面层给的是物理像素，SDL 给的是逻辑点。
+    const Rect drag{drag_area_.x / scale_, drag_area_.y / scale_, drag_area_.w / scale_,
+                    drag_area_.h / scale_};
+    return drag.contains(lx, ly) ? 1 : 0;  // SDL_HITTEST_DRAGGABLE
+}
+
 void Window::update_cursor(int edges) {
     const int index = cursor_index_for_edges(edges);
     if (index == cursor_index_) {
@@ -608,6 +679,13 @@ void Window::begin_drag() {
     if (window_ == nullptr) {
         return;
     }
+#if !defined(_WIN32)
+    if (wayland_) {
+        // Wayland 下拖动只能由合成器做，SDL 的命中测试已经接管标题栏，
+        // 这里不再维护「自己跟随鼠标」的状态，避免 SetWindowPosition 空转。
+        return;
+    }
+#endif
 #if defined(_WIN32)
     if (hwnd_ != nullptr) {
         // 走系统原生标题栏拖动：只有系统拖动才有 Win11 贴边分屏提示与 Aero Snap。
@@ -665,6 +743,11 @@ void Window::begin_resize(int edges) {
     if (window_ == nullptr) {
         return;
     }
+#if !defined(_WIN32)
+    if (wayland_) {
+        return;  // 同 begin_drag：Wayland 的边缘拉伸由 SDL 命中测试交给合成器
+    }
+#endif
     float gx = 0.0f;
     float gy = 0.0f;
     SDL_GetGlobalMouseState(&gx, &gy);
@@ -797,7 +880,10 @@ bool Window::poll(Event& out) {
                     update_chrome_drag();
                     continue;  // 拖动期间的移动不再作为界面事件下发
                 }
-                update_cursor(edge_at(raw.motion.x, raw.motion.y));
+                if (!wayland_) {
+                    // Wayland 的拉伸光标由 SDL 按命中测试结果自己设置，这里别再抢。
+                    update_cursor(edge_at(raw.motion.x, raw.motion.y));
+                }
                 out = Event{};
                 out.type = Event::Type::MouseMove;
                 out.x = raw.motion.x * scale_;
@@ -806,7 +892,7 @@ bool Window::poll(Event& out) {
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
                 last_mouse_x_ = raw.button.x * scale_;
                 last_mouse_y_ = raw.button.y * scale_;
-                if (raw.button.button == SDL_BUTTON_LEFT && !dragging_ && !resizing_) {
+                if (raw.button.button == SDL_BUTTON_LEFT && !dragging_ && !resizing_ && !wayland_) {
                     const int edges = edge_at(raw.button.x, raw.button.y);
                     if (edges != 0) {
                         begin_resize(edges);

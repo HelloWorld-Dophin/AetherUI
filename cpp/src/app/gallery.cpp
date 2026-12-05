@@ -503,6 +503,13 @@ void Gallery::layout(double now) {
                                    56.0f, 240.0f) *
                         s;
     title_bar_.layout(0.0f, 0.0f, width_, s);
+    if (window_ != nullptr) {
+        // Wayland 由合成器接管拖动：可拖动区域 = 标题栏去掉右侧三个窗口按钮的部分。
+        const float drag_right = std::min(title_bar_.bar.right(), title_bar_.btn_minimize.x);
+        window_->set_drag_area(title_bar_.bar.x, title_bar_.bar.y,
+                               std::max(drag_right - title_bar_.bar.x, 0.0f),
+                               title_bar_.bar.h);
+    }
     nav_.layout(0.0f, title_bar_.bar.h, nav_w, height_ - title_bar_.bar.h, s);
 
     const float view_top = title_bar_.bar.h;

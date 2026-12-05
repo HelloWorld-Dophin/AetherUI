@@ -1,8 +1,9 @@
 ﻿//! SDL3 窗口与输入。渲染完全走 CPU：直接写窗口表面，不创建任何 GPU 渲染器。
 //!
-//! 窗口使用无边框模式，标题栏由界面层自绘。拖动与边缘拉伸都由本层自己跟随鼠标
-//! （`SDL_SetWindowPosition` / `SDL_SetWindowSize`），**不进入 Windows 的模态
-//! move/size 循环**，因此拖动过程中渲染循环不会停摆。
+//! 窗口使用无边框模式，标题栏由界面层自绘。Windows / X11 下拖动与边缘拉伸都由本层
+//! 自己跟随鼠标（`SDL_SetWindowPosition` / `SDL_SetWindowSize`），**不进入 Windows 的
+//! 模态 move/size 循环**，因此拖动过程中渲染循环不会停摆；Wayland 不允许客户端挪窗口，
+//! 改由 `SDL_SetWindowHitTest` 命中标题栏 / 边缘后交给合成器做 move / resize。
 
 #pragma once
 
@@ -48,6 +49,14 @@ public:
     // ---- 无边框窗口的窗口级操作（标题栏本身由界面层绘制）----
     /// 在标题栏按下时调用：后续鼠标移动会拖动窗口，直到松开。
     void begin_drag();
+    /// Wayland 专用：声明可拖动区域（物理像素，通常是标题栏去掉右侧窗口按钮的那段）。
+    /// Wayland 不允许客户端自己挪窗口，拖动/缩放只能交给合成器：SDL 在指针移动时
+    /// 回调命中测试，命中可拖动区域就自己发起 xdg_toplevel_move / resize，并吞掉那次按下。
+    void set_drag_area(float x, float y, float w, float h);
+    /// 命中测试（窗口逻辑坐标）。返回值是 SDL_HITTEST_* 的枚举序号：
+    /// 0 普通、1 可拖动、2..9 八向缩放，顺序与 SDL_HitTestResult 一致。
+    /// 平台的 SDL 回调在 window.cpp 里转成枚举，所以头文件不必依赖 SDL。
+    int hit_test_region(int x, int y) const;
     void minimize();
     void toggle_maximize();
     bool maximized() const;
@@ -127,6 +136,10 @@ private:
     float scale_ = 1.0f;
     Distro distro_ = Distro::Other;
     Present present_ = Present::Surface;
+    /// 当前视频后端是 Wayland：拖动/缩放交给合成器，透明与圆角都按表面 alpha 处理。
+    bool wayland_ = false;
+    /// 可拖动区域（物理像素），每次排版由界面层刷新。
+    Rect drag_area_{};
     /// 没有 alpha 也没有形状裁剪的窗口（X11 用 AETHERUI_X11_NO_ALPHA=1 时）。
     bool opaque_frame_ = false;
     float corner_radius_ = 0.0f;

@@ -165,6 +165,7 @@ int main(int argc, char** argv) {
 
     // 标题与图标只从 App 取，标题栏自绘 logo 与任务栏图标同源。
     aether::Gallery gallery(text, app.title(), app.icon());
+    gallery.attach(app.window());
     // 启动时跟随系统深浅（窗口控件已按平台探测：Windows 个性化 / Linux portal）。
     gallery.set_theme_mode(app.window().system_dark());
 

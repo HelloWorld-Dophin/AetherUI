@@ -24,6 +24,18 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/SDL EXCLUDE_FROM_ALL)
 
+# SDL 的 Wayland 检测是「静默失败」：pkg-config 找不到 wayland-client / wayland-egl /
+# wayland-cursor / egl / xkbcommon，或者 PATH 里没有 wayland-scanner 时，它只是不编
+# Wayland 后端，出包照样成功，直到在 Wayland 会话里启动才报 "No available video device"。
+# 这里把检查前置：没编进 Wayland 就在配置期失败，别等用户装上才发现。
+if(UNIX AND NOT APPLE)
+    if(NOT EXISTS "${SDL3_BINARY_DIR}/wayland-generated-protocols")
+        message(FATAL_ERROR
+            "SDL3 没有启用 Wayland。请安装：libwayland-dev libegl-dev libxkbcommon-dev "
+            "libdecor-0-dev wayland-protocols，并确认 wayland-scanner 在 PATH 中。")
+    endif()
+endif()
+
 # ------------------------------------------------------------- FreeType（静态）
 set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
 set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
