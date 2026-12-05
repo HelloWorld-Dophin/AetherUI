@@ -35,6 +35,9 @@ constexpr float kInfoLabelWidth = 88.0f;
 
 // 关于页的更新日志（最新的在前）。
 const ChangelogEntry kChangelog[] = {
+    {"0.1.5", "2026-12-05",
+     "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）与 ColorButton 彩色按钮"
+     "（圆形 / 圆角矩形 / 直角矩形）；画板演示页全部由现有控件拼装。"},
     {"0.1.4", "2026-12-05",
      "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
      "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
