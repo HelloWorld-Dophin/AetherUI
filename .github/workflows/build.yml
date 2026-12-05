@@ -1,0 +1,234 @@
+name: build
+
+# 打 v* tag 时并行出三份产物并挂到 Release：
+#   aetherui-windows-x64.exe    Windows 单文件（字体与图标都编进 exe）
+#   aetherui_<版本>_amd64.deb   Linux X11 版
+#   aetherui-wayland_<版本>_amd64.deb   Linux Wayland 版（treeland，wl_shm 上屏）
+# 也可以在 Actions 页面手动 Run workflow 试跑（只出 artifact，不发 Release）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（只填基础版本，如 0.1.0；实际版本自动追加 +提交短 SHA）"
+        required: false
+        default: "0.1.0"
+        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  SDL3_VERSION: "3.2.0"
+  FREETYPE_VERSION: "2.13.3"
+
+jobs:
+  windows:
+    name: Windows（单文件 exe）
+    runs-on: windows-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 缓存 third_party
+        id: third-party
+        uses: actions/cache@v4
+        with:
+          path: cpp/third_party
+          key: third_party-win-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+
+      - name: 获取 SDL3 与 FreeType（third_party 不入库）
+        if: steps.third-party.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest -Uri "https://github.com/libsdl-org/SDL/releases/download/release-$env:SDL3_VERSION/SDL3-$env:SDL3_VERSION.tar.gz" -OutFile sdl3.tar.gz
+          New-Item -ItemType Directory -Force cpp/third_party/SDL | Out-Null
+          tar -xzf sdl3.tar.gz -C cpp/third_party/SDL --strip-components=1
+
+          $ftTag = "VER-" + ($env:FREETYPE_VERSION -replace '\.', '-')
+          Invoke-WebRequest -Uri "https://github.com/freetype/freetype/archive/refs/tags/$ftTag.tar.gz" -OutFile freetype.tar.gz
+          New-Item -ItemType Directory -Force cpp/third_party/freetype | Out-Null
+          tar -xzf freetype.tar.gz -C cpp/third_party/freetype --strip-components=1
+
+      - name: 编译（字体与图标编进 exe）
+        run: |
+          cmake -S cpp -B build-win -A x64 -DAETHERUI_BUNDLE_ASSETS=ON
+          cmake --build build-win --config Release
+
+      - name: 整理产物
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build-win/Release/aetherui.exe dist/aetherui-windows-x64.exe
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherui-windows
+          path: dist/aetherui-windows-x64.exe
+          if-no-files-found: error
+
+  linux-x11:
+    name: Linux X11（deb）
+    runs-on: ubuntu-24.04
+    env:
+      AETHERUI_PKG_NAME: aetherui
+      AETHERUI_WAYLAND: "OFF"
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libxfixes-dev libxss-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+
+      - name: 缓存 third_party
+        id: third-party
+        uses: actions/cache@v4
+        with:
+          path: cpp/third_party
+          key: third_party-linux-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+
+      - name: 获取 SDL3 与 FreeType（third_party 不入库）
+        if: steps.third-party.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/sdl3.tar.gz \
+            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
+          mkdir -p cpp/third_party/SDL
+          tar -xzf /tmp/sdl3.tar.gz -C cpp/third_party/SDL --strip-components=1
+
+          FT_TAG="VER-${FREETYPE_VERSION//./-}"
+          curl -fsSL -o /tmp/freetype.tar.gz \
+            "https://github.com/freetype/freetype/archive/refs/tags/${FT_TAG}.tar.gz"
+          mkdir -p cpp/third_party/freetype
+          tar -xzf /tmp/freetype.tar.gz -C cpp/third_party/freetype --strip-components=1
+
+      - name: 编译并打包
+        run: |
+          set -euo pipefail
+          # 输入框只填基础版本，短 SHA 由这里自动追加；推 tag 时用 tag 版本。
+          VERSION="${{ inputs.version }}"
+          VERSION="${VERSION#v}"
+          VERSION="${VERSION%%+*}"
+          if [ -n "$VERSION" ]; then
+            VERSION="${VERSION}+$(git rev-parse --short HEAD)"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.1.0+$(git rev-parse --short HEAD)"
+          fi
+          echo "包版本：$VERSION"
+          chmod +x packaging/build-deb.sh
+          packaging/build-deb.sh "$VERSION"
+
+      - name: 冒烟测试（离屏渲染一帧）
+        run: |
+          set -euo pipefail
+          BIN=$(ls "build-deb/stage/"*"/usr/bin/${AETHERUI_PKG_NAME}")
+          SDL_VIDEODRIVER=offscreen "$BIN" --shot /tmp/smoke.ppm dark icons
+          test -s /tmp/smoke.ppm
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherui-deb-x11
+          path: build-deb/*.deb
+          if-no-files-found: error
+
+  linux-wayland:
+    name: Linux Wayland（deb）
+    runs-on: ubuntu-24.04
+    env:
+      AETHERUI_PKG_NAME: aetherui-wayland
+      AETHERUI_WAYLAND: "ON"
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev \
+            libxss-dev libwayland-dev wayland-protocols libegl-dev libxkbcommon-dev \
+            libdecor-0-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+
+      - name: 缓存 third_party
+        id: third-party
+        uses: actions/cache@v4
+        with:
+          path: cpp/third_party
+          key: third_party-linux-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+
+      - name: 获取 SDL3 与 FreeType（third_party 不入库）
+        if: steps.third-party.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/sdl3.tar.gz \
+            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
+          mkdir -p cpp/third_party/SDL
+          tar -xzf /tmp/sdl3.tar.gz -C cpp/third_party/SDL --strip-components=1
+
+          FT_TAG="VER-${FREETYPE_VERSION//./-}"
+          curl -fsSL -o /tmp/freetype.tar.gz \
+            "https://github.com/freetype/freetype/archive/refs/tags/${FT_TAG}.tar.gz"
+          mkdir -p cpp/third_party/freetype
+          tar -xzf /tmp/freetype.tar.gz -C cpp/third_party/freetype --strip-components=1
+
+      - name: 编译并打包
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version }}"
+          VERSION="${VERSION#v}"
+          VERSION="${VERSION%%+*}"
+          if [ -n "$VERSION" ]; then
+            VERSION="${VERSION}+$(git rev-parse --short HEAD)"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.1.0+$(git rev-parse --short HEAD)"
+          fi
+          echo "包版本：$VERSION"
+          chmod +x packaging/build-deb.sh
+          packaging/build-deb.sh "$VERSION"
+
+      - name: 冒烟测试（离屏渲染一帧）
+        run: |
+          set -euo pipefail
+          BIN=$(ls "build-deb/stage/"*"/usr/bin/${AETHERUI_PKG_NAME}")
+          SDL_VIDEODRIVER=offscreen "$BIN" --shot /tmp/smoke.ppm dark icons
+          test -s /tmp/smoke.ppm
+
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherui-deb-wayland
+          path: build-deb/*.deb
+          if-no-files-found: error
+
+  release:
+    name: 挂到 Release
+    needs: [windows, linux-x11, linux-wayland]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 汇总产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 创建 / 更新 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

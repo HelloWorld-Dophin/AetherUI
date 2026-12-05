@@ -1,6 +1,6 @@
 ﻿#include "platform/wayland_surface.h"
 
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
 // 用 memfd 建 shm 池：fd 关掉也不影响已经映射的页，合成器取的是同一块内存。
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -14,7 +14,7 @@
 
 namespace aether {
 
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
 namespace {
 
 constexpr uint32_t kBytesPerPixel = 4;
@@ -36,7 +36,7 @@ WaylandSurface::WaylandSurface() = default;
 WaylandSurface::~WaylandSurface() { destroy(); }
 
 bool WaylandSurface::attach(SDL_Window* window) {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     destroy();
     if (window == nullptr) {
         return false;
@@ -68,7 +68,7 @@ bool WaylandSurface::attach(SDL_Window* window) {
 }
 
 int WaylandSurface::hit_test_region(int x, int y) const {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     if (surface_ == nullptr) {
         return 0;
     }
@@ -121,7 +121,7 @@ int WaylandSurface::hit_test_region(int x, int y) const {
 }
 
 void WaylandSurface::destroy() {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     for (Slot& slot : slots_) {
         release_slot(slot);
     }
@@ -138,7 +138,7 @@ void WaylandSurface::destroy() {
 #endif
 }
 
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
 bool WaylandSurface::bind_shm() {
     registry_ = wl_display_get_registry(display_);
     if (registry_ == nullptr) {
@@ -239,7 +239,7 @@ void WaylandSurface::release_slot(Slot& slot) {
 #endif
 
 Surface WaylandSurface::begin(int width, int height) {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     current_ = nullptr;
     if (surface_ == nullptr || shm_ == nullptr || width <= 0 || height <= 0) {
         return Surface{};
@@ -271,7 +271,7 @@ Surface WaylandSurface::begin(int width, int height) {
 }
 
 Surface WaylandSurface::frame() const {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     if (current_ == nullptr) {
         return Surface{};
     }
@@ -282,7 +282,7 @@ Surface WaylandSurface::frame() const {
 }
 
 void WaylandSurface::commit() {
-#if defined(__linux__)
+#if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     if (surface_ == nullptr || current_ == nullptr) {
         return;
     }

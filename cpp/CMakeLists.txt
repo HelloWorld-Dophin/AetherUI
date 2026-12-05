@@ -14,7 +14,10 @@ endif()
 
 # ---------------------------------------------------------------- SDL3（静态）
 # 只用到窗口 / 输入 / 输入法 / CPU 窗口表面，不创建任何 GPU 渲染器。
-if(UNIX AND NOT APPLE)
+# Wayland 支持单独开关：Wayland 版用 wl_shm 自己上屏、拖动交给合成器；
+# X11 版关掉它，不要求 wayland 依赖，走 SDL 原来的表面路径。
+option(AETHERUI_WAYLAND "启用 Wayland 原生上屏（Linux）" ON)
+if(AETHERUI_WAYLAND AND UNIX AND NOT APPLE)
     # SDL 3.2.0 的 Wayland 事件处理把命中测试的调用点漏了按键状态判断：松开左键时
     # 会再用 release 的 serial 发一次 xdg_toplevel_move，合成器随之进入「没有按键的
     # 拖动」，窗口一直跟着鼠标，直到下一次按键才结束。这里只给按下补上 state 判断。
@@ -60,7 +63,7 @@ add_subdirectory(third_party/SDL EXCLUDE_FROM_ALL)
 # wayland-cursor / egl / xkbcommon，或者 PATH 里没有 wayland-scanner 时，它只是不编
 # Wayland 后端，出包照样成功，直到在 Wayland 会话里启动才报 "No available video device"。
 # 这里把检查前置：没编进 Wayland 就在配置期失败，别等用户装上才发现。
-if(UNIX AND NOT APPLE)
+if(AETHERUI_WAYLAND AND UNIX AND NOT APPLE)
     if(NOT EXISTS "${SDL3_BINARY_DIR}/wayland-generated-protocols")
         message(FATAL_ERROR
             "SDL3 没有启用 Wayland。请安装：libwayland-dev libegl-dev libxkbcommon-dev "
@@ -139,8 +142,9 @@ target_link_libraries(aetherui PRIVATE ${AETHERUI_SDL_TARGET} freetype lunasvg)
 
 # Wayland 下像素直接走 wl_shm 提交给合成器：SDL 3.2 的窗口表面会退化成 EGL/dmabuf，
 # treeland 导入失败会断开连接。只用到 wayland-client 的核心协议，无需 scanner 生成。
-if(UNIX AND NOT APPLE)
+if(AETHERUI_WAYLAND AND UNIX AND NOT APPLE)
     target_link_libraries(aetherui PRIVATE wayland-client)
+    target_compile_definitions(aetherui PRIVATE AETHERUI_ENABLE_WAYLAND=1)
 endif()
 
 # Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
@@ -148,10 +152,13 @@ if(MSVC)
     target_link_options(aetherui PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 endif()
 
+# 安装名：X11 版与 Wayland 版用不同名字（aetherui / aetherui-wayland），可同时安装。
+set(AETHERUI_INSTALL_NAME "aetherui" CACHE STRING "安装后的可执行文件名与 /usr/share 目录名")
+
 # 字体与 assets 目录：源码树运行时用默认值，打 deb 时用 -D 覆盖成安装路径。
 set(AETHERUI_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../assets/fonts"
     CACHE PATH "字体目录（运行时回退路径）")
-set(AETHERUI_ASSET_DIR "${CMAKE_INSTALL_PREFIX}/share/aetherui"
+set(AETHERUI_ASSET_DIR "${CMAKE_INSTALL_PREFIX}/share/${AETHERUI_INSTALL_NAME}"
     CACHE PATH "assets 根目录（运行时回退路径）")
 target_compile_definitions(aetherui PRIVATE
     AETHERUI_FONT_DIR="${AETHERUI_FONT_DIR}"
@@ -199,6 +206,8 @@ endif()
 
 # ------------------------------------------------------------------ 安装（打包）
 include(GNUInstallDirs)
-install(TARGETS aetherui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# install(TARGETS) 没法改名，用 PROGRAMS 装同一份二进制并重命名。
+install(PROGRAMS $<TARGET_FILE:aetherui> DESTINATION ${CMAKE_INSTALL_BINDIR}
+        RENAME ${AETHERUI_INSTALL_NAME})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../assets/
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/aetherui/assets)
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/${AETHERUI_INSTALL_NAME}/assets)
