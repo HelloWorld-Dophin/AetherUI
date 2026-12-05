@@ -8,6 +8,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -34,6 +36,13 @@ SDL_HitTestResult SDLCALL hit_test_thunk(SDL_Window*, const SDL_Point* area, voi
 }  // namespace
 #endif
 
+/// SDL 3.2 起 `SDL_getenv` 读的是 SDL 自己的环境副本，libwayland 仍读进程环境，
+/// 所以两边都要写，否则会出现「程序里 setenv 了、SDL 却说 wayland 不可用」。
+void set_env_both(const char* name, const char* value) {
+    setenv(name, value, 1);
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, value, true);
+}
+
 void prepare_wayland_environment() {
 #if defined(__linux__) && defined(AETHERUI_ENABLE_WAYLAND)
     // 正常桌面会话已经有连接信息，直接沿用。
@@ -46,7 +55,7 @@ void prepare_wayland_environment() {
         runtime = dir;
     } else {
         runtime = "/run/user/" + std::to_string(static_cast<unsigned>(getuid()));
-        SDL_setenv("XDG_RUNTIME_DIR", runtime.c_str(), 1);
+        set_env_both("XDG_RUNTIME_DIR", runtime.c_str());
     }
     DIR* handle = opendir(runtime.c_str());
     if (handle == nullptr) {
@@ -65,7 +74,7 @@ void prepare_wayland_environment() {
             continue;
         }
         if (name.rfind("wayland-", 0) == 0) {
-            SDL_setenv("WAYLAND_DISPLAY", name.c_str(), 1);
+            set_env_both("WAYLAND_DISPLAY", name.c_str());
             closedir(handle);
             return;
         }
@@ -75,7 +84,12 @@ void prepare_wayland_environment() {
     }
     closedir(handle);
     if (!fallback.empty()) {
-        SDL_setenv("WAYLAND_DISPLAY", fallback.c_str(), 1);
+        set_env_both("WAYLAND_DISPLAY", fallback.c_str());
+        if (const char* log = SDL_getenv("AETHERUI_LOG");
+            log != nullptr && log[0] != '\0' && log[0] != '0') {
+            std::fprintf(stderr, "[aetherui] wayland socket 探测：%s/%s\n", runtime.c_str(),
+                         fallback.c_str());
+        }
     }
 #endif
 }
