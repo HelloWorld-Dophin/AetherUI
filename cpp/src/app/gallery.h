@@ -14,6 +14,7 @@
 #include "platform/window.h"
 #include "text/font.h"
 #include "ui/button.h"
+#include "ui/canvas.h"
 #include "ui/card.h"
 #include "ui/dropdown.h"
 #include "ui/focus.h"
@@ -29,7 +30,7 @@
 
 namespace aether {
 
-enum class Page { Home, TextBox, Button, Dropdown, Toggle, Slider, Fonts, Icons, About };
+enum class Page { Home, TextBox, Button, Dropdown, Toggle, Slider, Canvas, Fonts, Icons, About };
 
 /// 关于页的更新日志条目。
 struct ChangelogEntry {
@@ -116,6 +117,7 @@ private:
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
     float layout_slider(float top, float s);
+    float layout_canvas(float top, float s);
     float layout_fonts(float top, float s);
     float layout_icons(float top, float s);
     float layout_about(float top, float s);
@@ -157,6 +159,13 @@ private:
 
     /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
     std::vector<Slider> sliders_;
+
+    /// 画板演示：画布 + 清空 / 撤销 / 橡皮 / 笔粗。
+    Canvas canvas_;
+    Button canvas_clear_;
+    Button canvas_undo_;
+    ToggleSwitch canvas_eraser_;
+    Slider canvas_width_;
 
     /// 图标页搜索框（右侧为内嵌放大镜），按名称过滤图标卡片。
     TextBox icon_search_;
@@ -211,6 +220,7 @@ private:
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;
     int icon_slider_ = -1;
+    int icon_canvas_ = -1;
     int icon_text_font_ = -1;
     int icon_grid_ = -1;
     int icon_info_ = -1;

@@ -84,6 +84,9 @@ aether::Page page_from_name(const char* name) {
     if (std::strcmp(name, "slider") == 0) {
         return aether::Page::Slider;
     }
+    if (std::strcmp(name, "canvas") == 0) {
+        return aether::Page::Canvas;
+    }
     if (std::strcmp(name, "fonts") == 0) {
         return aether::Page::Fonts;
     }

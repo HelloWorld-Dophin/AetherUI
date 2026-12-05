@@ -129,6 +129,7 @@ add_executable(aetherui
     src/ui/icon_tile.cpp
     src/ui/toggle_switch.cpp
     src/ui/slider.cpp
+    src/ui/canvas.cpp
     src/ui/text_box.cpp
     src/ui/dropdown.cpp
     src/ui/navigation.cpp

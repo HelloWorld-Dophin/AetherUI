@@ -50,6 +50,9 @@ constexpr int kChangelogCount = static_cast<int>(sizeof(kChangelog) / sizeof(kCh
 constexpr float kSliderLabelWidth = 120.0f;
 constexpr float kSliderTrackWidth = 320.0f;
 
+/// 画板演示的绘图区高度。
+constexpr float kCanvasHeight = 320.0f;
+
 struct FontCard {
     const char* name;
     const char* family;
@@ -115,6 +118,7 @@ void Gallery::build_widgets() {
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
     icon_slider_ = icons::index_of("FILTER");
+    icon_canvas_ = icons::index_of("EDIT");
     icon_text_font_ = icons::index_of("TEXT_FONT");
     icon_grid_ = icons::index_of("GRID");
     icon_info_ = icons::index_of("INFO");
@@ -123,26 +127,26 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：8 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：9 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[9] = {
+    } nav_specs[10] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
         {"按钮", icon_control_button_}, {"下拉框", icon_chevron_down_},
         {"开关", icon_toggle_},         {"滑块", icon_slider_},
-        {"字体", icon_text_font_},      {"图标", icon_grid_},
-        {"关于", icon_info_},
+        {"画板", icon_canvas_},         {"字体", icon_text_font_},
+        {"图标", icon_grid_},           {"关于", icon_info_},
     };
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 9; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[8].label;
-    about.icon = nav_specs[8].icon;
+    about.label = nav_specs[9].label;
+    about.icon = nav_specs[9].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -305,6 +309,23 @@ void Gallery::build_widgets() {
         // 方向键调节走 FocusManager：点击或 Tab 拿到焦点后才响应键盘。
         focus_.add(&slider);
     }
+
+    // ---- 画板 ----
+    canvas_.radius = theme.radius_card;
+    canvas_.brush_width = 3.0f;
+    canvas_.palette = {
+        color_hex(0x1B1B1B), color_hex(0xFFFFFF), color_hex(0xE53935),
+        color_hex(0xFB8C00), color_hex(0x43A047), color_hex(0x1E88E5),
+    };
+    canvas_.brush = canvas_.palette[0];
+    canvas_clear_.label = "清空";
+    canvas_clear_.on_click = [this]() { canvas_.clear(); };
+    canvas_undo_.label = "撤销";
+    canvas_undo_.on_click = [this]() { canvas_.undo(); };
+    canvas_eraser_.label = "橡皮";
+    canvas_width_.label = "笔粗";
+    canvas_width_.track_width = 200.0f;
+    canvas_width_.set_default_value(0.1f);
 
     // ---- 标题栏 ----
     title_bar_.corner_radius = 0.0f;
@@ -562,6 +583,9 @@ void Gallery::layout(double now) {
         case Page::Slider:
             content_bottom = layout_slider(top, s);
             break;
+        case Page::Canvas:
+            content_bottom = layout_canvas(top, s);
+            break;
         case Page::Fonts:
             content_bottom = layout_fonts(top, s);
             break;
@@ -726,6 +750,43 @@ float Gallery::layout_slider(float top, float s) {
     note_.role = TextRole::Secondary;
     note_.wrap = true;
     note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
+}
+
+float Gallery::layout_canvas(float top, float s) {
+    const Theme& theme = themes_.theme();
+    const float gap = kRowGap * s;
+    float y = top;
+
+    // 工具行：清空 / 撤销 / 橡皮 / 笔粗。
+    canvas_clear_.measure(text_, theme, s);
+    canvas_clear_.place(page_x_, y);
+    canvas_undo_.measure(text_, theme, s);
+    canvas_undo_.place(canvas_clear_.rect.right() + gap, y);
+
+    const float eraser_label_w =
+        text_width(text_, canvas_eraser_.label.c_str(), kFaceRegular, theme.body.size * s);
+    canvas_eraser_.measure(eraser_label_w, theme, s);
+    canvas_eraser_.place(canvas_undo_.rect.right() + gap * 2.0f, y, s);
+    const float tools_h = std::max(canvas_clear_.rect.h, canvas_eraser_.rect.h);
+    y += tools_h + gap;
+
+    canvas_width_.measure(text_, theme, s);
+    canvas_width_.place(page_x_, y, kSliderLabelWidth * s, s);
+    y += canvas_width_.rect.h + gap;
+
+    // 工具状态同步给画布。
+    canvas_.eraser = canvas_eraser_.on;
+    canvas_.brush_width = 1.0f + canvas_width_.value * 29.0f;
+    canvas_.rect = Rect{page_x_, y, content_w_, kCanvasHeight * s};
+    y = canvas_.rect.bottom() + kSectionGap * s;
+
+    note_.text = "在画布内按住左键即可绘制，右上角调色板切换颜色；撤销只回退最后一笔。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, y, content_w_);
     return note_.rect.bottom();
 }
 
@@ -933,6 +994,14 @@ void Gallery::draw_page(const Context& ctx) {
             }
             note_.draw(ctx);
             break;
+        case Page::Canvas:
+            canvas_clear_.draw(ctx);
+            canvas_undo_.draw(ctx);
+            canvas_eraser_.draw(ctx);
+            canvas_width_.draw(ctx);
+            canvas_.draw(ctx);
+            note_.draw(ctx);
+            break;
         case Page::Fonts:
             for (int i = 0; i < kFontCardCount; ++i) {
                 const size_t index = static_cast<size_t>(i);
@@ -992,6 +1061,8 @@ std::string Gallery::page_title() const {
             return "开关";
         case Page::Slider:
             return "滑块";
+        case Page::Canvas:
+            return "画板";
         case Page::Fonts:
             return "字体";
         case Page::Icons:
@@ -1022,6 +1093,10 @@ std::string Gallery::page_caption() const {
                    "点击跳转 / 拖拽逐格步进 / 方向键 / Home / End";
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
+        case Page::Canvas:
+            return "Canvas · 自由绘制 · 笔迹按折线记录（颜色 / 线宽 / 橡皮）· 调色板 + 撤销 / 清空 · "
+                   "当前 " +
+                   std::to_string(canvas_.stroke_count()) + " 笔";
         case Page::Icons: {
             if (!icon_search_.text.empty()) {
                 return "Icons · 搜索「" + icon_search_.text + "」命中 " +
@@ -1103,6 +1178,13 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 break;
             case Page::Slider:
                 forward_events(sliders_, event, ui);
+                break;
+            case Page::Canvas:
+                canvas_.handle_event(event, ui);
+                canvas_clear_.handle_event(event, ui);
+                canvas_undo_.handle_event(event, ui);
+                canvas_eraser_.handle_event(event, ui);
+                canvas_width_.handle_event(event, ui);
                 break;
             case Page::Icons:
                 icon_search_.handle_event(event, ui);
