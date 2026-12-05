@@ -242,6 +242,25 @@ jobs:
             echo "tag=v${V}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: 删除同名 tag / Release
+        # 只有手动运行且勾了 publish 才清理；推 tag 触发的运行不能删自己。
+        if: github.ref_type != 'tag' && inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          REPO="${{ github.repository }}"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag
+            echo "已删除旧的 Release 与 tag：$TAG"
+          elif gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+            echo "已删除旧的 tag：$TAG"
+          else
+            echo "没有同名 tag：$TAG"
+          fi
+
       - name: 创建 / 更新 Release
         uses: softprops/action-gh-release@v2
         with:
