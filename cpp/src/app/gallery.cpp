@@ -317,14 +317,18 @@ void Gallery::build_widgets() {
         color_hex(0x1B1B1B), color_hex(0xFFFFFF), color_hex(0xE53935),
         color_hex(0xFB8C00), color_hex(0x43A047), color_hex(0x1E88E5),
     };
-    const char* color_names[] = {"黑", "白", "红", "橙", "绿", "蓝"};
     canvas_colors_.resize(canvas_palette_.size());
     for (size_t i = 0; i < canvas_palette_.size(); ++i) {
-        Button& button = canvas_colors_[i];
-        button.label = color_names[i];
-        button.compact = false;
+        ColorButton& button = canvas_colors_[i];
+        button.color = canvas_palette_[i];
+        button.shape = ColorButtonShape::Circle;
+        button.size = 26.0f;
+        button.selected = i == 0;
         button.on_click = [this, i]() {
             canvas_color_index_ = static_cast<int>(i);
+            for (size_t k = 0; k < canvas_colors_.size(); ++k) {
+                canvas_colors_[k].selected = k == i;
+            }
             canvas_.set_brush_color(canvas_palette_[i]);
             canvas_eraser_.on = false;
         };
@@ -784,16 +788,16 @@ float Gallery::layout_canvas(float top, float s) {
     const float tools_h = std::max(canvas_clear_.rect.h, canvas_eraser_.rect.h);
     y += tools_h + gap;
 
-    // 颜色：一组标准按钮，当前色用 Primary 外观标示。
+    // 颜色：色块按钮，当前色外沿高亮。
     float color_x = page_x_;
-    for (size_t i = 0; i < canvas_colors_.size(); ++i) {
-        Button& button = canvas_colors_[i];
-        button.primary = static_cast<int>(i) == canvas_color_index_;
-        button.measure(text_, theme, s);
+    float colors_h = 0.0f;
+    for (ColorButton& button : canvas_colors_) {
+        button.measure(theme, s);
         button.place(color_x, y);
         color_x += button.rect.w + gap;
+        colors_h = std::max(colors_h, button.rect.h);
     }
-    y += canvas_clear_.rect.h + gap;
+    y += colors_h + gap;
 
     canvas_width_.measure(text_, theme, s);
     canvas_width_.place(page_x_, y, kSliderLabelWidth * s, s);
@@ -1022,7 +1026,7 @@ void Gallery::draw_page(const Context& ctx) {
             canvas_clear_.draw(ctx);
             canvas_undo_.draw(ctx);
             canvas_eraser_.draw(ctx);
-            for (const Button& button : canvas_colors_) {
+            for (const ColorButton& button : canvas_colors_) {
                 button.draw(ctx);
             }
             canvas_width_.draw(ctx);

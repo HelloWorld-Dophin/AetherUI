@@ -16,6 +16,7 @@
 #include "ui/button.h"
 #include "ui/canvas.h"
 #include "ui/card.h"
+#include "ui/color_button.h"
 #include "ui/dropdown.h"
 #include "ui/focus.h"
 #include "ui/icon_tile.h"
@@ -167,7 +168,7 @@ private:
     ToggleSwitch canvas_eraser_;
     Slider canvas_width_;
     std::vector<Color> canvas_palette_;
-    std::vector<Button> canvas_colors_;
+    std::vector<ColorButton> canvas_colors_;
     int canvas_color_index_ = 0;
 
     /// 图标页搜索框（右侧为内嵌放大镜），按名称过滤图标卡片。
