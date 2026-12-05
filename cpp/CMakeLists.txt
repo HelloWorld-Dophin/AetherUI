@@ -14,6 +14,38 @@ endif()
 
 # ---------------------------------------------------------------- SDL3（静态）
 # 只用到窗口 / 输入 / 输入法 / CPU 窗口表面，不创建任何 GPU 渲染器。
+if(UNIX AND NOT APPLE)
+    # SDL 3.2.0 的 Wayland 事件处理把命中测试的调用点漏了按键状态判断：松开左键时
+    # 会再用 release 的 serial 发一次 xdg_toplevel_move，合成器随之进入「没有按键的
+    # 拖动」，窗口一直跟着鼠标，直到下一次按键才结束。这里只给按下补上 state 判断。
+    # third_party 不入库，所以补丁在配置期对下载下来的源码做幂等替换。
+    set(AETHERUI_SDL_WAYLAND_EVENTS
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL/src/video/wayland/SDL_waylandevents.c")
+    if(EXISTS "${AETHERUI_SDL_WAYLAND_EVENTS}")
+        set(AETHERUI_WL_HITTEST_PATCHED
+"        if (state && sdl_button == SDL_BUTTON_LEFT &&
+            ProcessHitTest(input->pointer_focus, input->seat, input->sx_w, input->sy_w, serial)) {")
+        set(AETHERUI_WL_HITTEST_ORIGINAL
+"        if (sdl_button == SDL_BUTTON_LEFT &&
+            ProcessHitTest(input->pointer_focus, input->seat, input->sx_w, input->sy_w, serial)) {")
+        file(READ "${AETHERUI_SDL_WAYLAND_EVENTS}" AETHERUI_WL_EVENTS_SRC)
+        string(FIND "${AETHERUI_WL_EVENTS_SRC}" "${AETHERUI_WL_HITTEST_PATCHED}"
+               AETHERUI_WL_PATCHED_POS)
+        if(AETHERUI_WL_PATCHED_POS EQUAL -1)
+            string(FIND "${AETHERUI_WL_EVENTS_SRC}" "${AETHERUI_WL_HITTEST_ORIGINAL}"
+                   AETHERUI_WL_ORIGINAL_POS)
+            if(AETHERUI_WL_ORIGINAL_POS EQUAL -1)
+                message(FATAL_ERROR
+                    "SDL 的命中测试调用点与预期不符，无法打 Wayland 拖动补丁："
+                    "${AETHERUI_SDL_WAYLAND_EVENTS}")
+            endif()
+            string(REPLACE "${AETHERUI_WL_HITTEST_ORIGINAL}" "${AETHERUI_WL_HITTEST_PATCHED}"
+                   AETHERUI_WL_EVENTS_SRC "${AETHERUI_WL_EVENTS_SRC}")
+            file(WRITE "${AETHERUI_SDL_WAYLAND_EVENTS}" "${AETHERUI_WL_EVENTS_SRC}")
+        endif()
+    endif()
+endif()
+
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
