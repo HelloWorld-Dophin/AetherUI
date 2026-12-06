@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "app/changelog.h"
 #include "gfx/surface.h"
 #include "platform/window.h"
 #include "text/font.h"
@@ -48,13 +49,6 @@ enum class Page {
     Fonts,
     Icons,
     About
-};
-
-/// 关于页的更新日志条目。
-struct ChangelogEntry {
-    const char* version;
-    const char* date;
-    const char* summary;
 };
 
 class Gallery {
@@ -125,6 +119,10 @@ private:
     };
 
     void build_widgets();
+    /// 用给定条目重建关于页的更新日志标签（内置条目 / 远端拉取到的条目都走这里）。
+    void apply_changelog(const std::vector<ChangelogEntry>& entries);
+    /// 「检查更新」有结果后写提示：比远端 latest 与当前版本。
+    void finish_update_check();
     /// 按当前页面重建可聚焦控件列表（其他页面的控件布局是旧的，不能参与命中）。
     void refresh_focus_targets();
 
@@ -232,6 +230,13 @@ private:
     Label changelog_caption_;
     std::vector<Label> changelog_version_;
     std::vector<Label> changelog_summary_;
+    /// 启动时在后台拉取远端 changelog.json，到了就替换上面的标签。
+    ChangelogFeed changelog_feed_;
+    /// 关于页「检查更新」：按钮 + 右侧结果文字，以及当前的日志数据（内置或远端）。
+    Button update_check_;
+    Label update_result_;
+    Changelog changelog_;
+    bool checking_update_ = false;
 
     int button_clicks_ = 0;
     int copied_icon_ = -1;

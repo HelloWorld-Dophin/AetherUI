@@ -32,24 +32,7 @@ constexpr float kRowGap = 12.0f;
 /// 关于页「信息行」左侧说明列的宽度（逻辑点）。
 constexpr float kInfoLabelWidth = 88.0f;
 
-// 关于页的更新日志（最新的在前）。
-const ChangelogEntry kChangelog[] = {
-    {"0.1.5", "2026-12-06",
-     "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）、ColorButton 彩色按钮"
-     "（圆形 / 圆角矩形 / 直角矩形）、ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / "
-     "暂停 / 错误态）、NumberBox 数字框（范围钳制 / 步进 / 整数与小数模式 / 基准值）"
-     "与 RadioButton 单选控件（选中环由小放大、悬停 / 按下补间）；画板演示页全部由现有控件"
-     "拼装。"},
-    {"0.1.4", "2026-12-05",
-     "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
-     "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
-    {"0.1.3", "2026-12-02", "滑块封装为 Slider 控件；exe 内嵌应用图标；修复 X11 任务栏图标闪动。"},
-    {"0.1.2", "2026-11-29", "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"},
-    {"0.1.1", "2026-11-28", "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"},
-    {"0.1.0", "2026-11-26", "首个 deb 包与 GitHub Actions 打包流程。"},
-};
-
-constexpr int kChangelogCount = static_cast<int>(sizeof(kChangelog) / sizeof(kChangelog[0]));
+// 关于页的更新日志由 app/changelog 提供：启动时先显示内置条目，远端拉到了再替换。
 
 // 滑块演示的排版：说明列与轨道宽度（控件内部的尺寸见 ui/slider.cpp）。
 constexpr float kSliderLabelWidth = 120.0f;
@@ -112,6 +95,8 @@ Gallery::Gallery(TextRenderer& text, const std::string& title, const AppIcon& ic
     : text_(text) {
     themes_.set_system_dark(true);
     build_widgets();
+    // 更新日志先显示内置条目，后台线程去仓库拉一份最新的换上来。
+    changelog_feed_.start();
     title_bar_.title = title;
     title_bar_.icon = icon;
 }
@@ -523,18 +508,52 @@ void Gallery::build_widgets() {
     changelog_caption_.text = "更新日志";
     changelog_caption_.style = TextStyle::Caption;
     changelog_caption_.role = TextRole::Tertiary;
-    changelog_version_.assign(kChangelogCount, Label{});
-    changelog_summary_.assign(kChangelogCount, Label{});
-    for (int i = 0; i < kChangelogCount; ++i) {
-        changelog_version_[static_cast<size_t>(i)].text = kChangelog[i].version;
-        changelog_version_[static_cast<size_t>(i)].style = TextStyle::Body;
-        changelog_version_[static_cast<size_t>(i)].role = TextRole::Primary;
-        changelog_version_[static_cast<size_t>(i)].weight = FontWeight::SemiBold;
-        changelog_summary_[static_cast<size_t>(i)].text =
-            std::string(kChangelog[i].date) + " · " + kChangelog[i].summary;
-        changelog_summary_[static_cast<size_t>(i)].style = TextStyle::Caption;
-        changelog_summary_[static_cast<size_t>(i)].role = TextRole::Secondary;
-        changelog_summary_[static_cast<size_t>(i)].wrap = true;
+    changelog_ = builtin_changelog();
+    apply_changelog(changelog_.entries);
+
+    // 关于页：检查更新（按钮 + 右侧结果，初始显示当前版本）。
+    update_check_.label = "检查更新";
+    update_check_.on_click = [this] {
+        checking_update_ = true;
+        update_result_.text = "正在检查更新…";
+        if (!changelog_feed_.start()) {
+            // 没有可用的 HTTP 客户端：直接用已有数据比对。
+            finish_update_check();
+        }
+    };
+    update_result_.style = TextStyle::Caption;
+    update_result_.role = TextRole::Secondary;
+    update_result_.text = std::string("当前版本 ") + app_version();
+}
+
+void Gallery::finish_update_check() {
+    checking_update_ = false;
+    if (changelog_.latest.empty()) {
+        update_result_.text = "无法检查更新";
+        return;
+    }
+    // 只比对版本号：远端的 latest 比当前新就提示更新。
+    update_result_.text = version_is_newer(changelog_.latest, app_version())
+                              ? "发现新版本 " + changelog_.latest + "（当前 " +
+                                    app_version() + "）"
+                              : std::string("已是最新版本 ") + app_version();
+}
+
+void Gallery::apply_changelog(const std::vector<ChangelogEntry>& entries) {
+    changelog_version_.assign(entries.size(), Label{});
+    changelog_summary_.assign(entries.size(), Label{});
+    for (size_t i = 0; i < entries.size(); ++i) {
+        changelog_version_[i].text = entries[i].version;
+        changelog_version_[i].style = TextStyle::Body;
+        changelog_version_[i].role = TextRole::Primary;
+        changelog_version_[i].weight = FontWeight::SemiBold;
+        // 日期可能缺省，避免留下开头的「 · 」。
+        changelog_summary_[i].text = entries[i].date.empty()
+                                         ? entries[i].summary
+                                         : entries[i].date + " · " + entries[i].summary;
+        changelog_summary_[i].style = TextStyle::Caption;
+        changelog_summary_[i].role = TextRole::Secondary;
+        changelog_summary_[i].wrap = true;
     }
 }
 
@@ -1129,8 +1148,16 @@ float Gallery::layout_about(float top, float s) {
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
 
+    // 检查更新：按钮 + 右侧结果（与按钮垂直居中）。
+    const float check_y = about_os_value_.rect.bottom() + kRowGap * s;
+    update_check_.measure(text_, theme, s);
+    update_check_.place(page_x_, check_y);
+    update_result_.layout(text_, theme, s, update_check_.rect.right() + kRowGap * s, check_y, 0.0f);
+    update_result_.rect.y += (update_check_.rect.h - update_result_.rect.h) * 0.5f;
+
     // 更新日志：标题 + 每行版本号与说明。
-    float y = about_os_value_.rect.bottom() + kSectionGap * s;
+    float y = std::max(update_check_.rect.bottom(), update_result_.rect.bottom()) +
+              kSectionGap * s;
     changelog_caption_.layout(text_, theme, s, page_x_, y, 0.0f);
     y = changelog_caption_.rect.bottom() + kRowGap * s;
     for (size_t i = 0; i < changelog_version_.size(); ++i) {
@@ -1146,6 +1173,19 @@ float Gallery::layout_about(float top, float s) {
 
 // ---------------------------------------------------------------- 绘制
 void Gallery::draw(Surface& surface, double now) {
+    // 后台线程只负责网络，替换标签 / 更新提示都在主线程做。
+    Changelog remote;
+    const ChangelogFeed::Status status = changelog_feed_.poll(remote);
+    if (status == ChangelogFeed::Status::Ready) {
+        changelog_ = remote;
+        apply_changelog(changelog_.entries);
+        if (checking_update_) {
+            finish_update_check();
+        }
+    } else if (status == ChangelogFeed::Status::Failed && checking_update_) {
+        checking_update_ = false;
+        update_result_.text = "检查失败，请检查网络";
+    }
     layout(now);
 
     Painter painter(surface);
@@ -1274,6 +1314,8 @@ void Gallery::draw_page(const Context& ctx) {
             paragraph_.draw(ctx);
             about_os_caption_.draw(ctx);
             about_os_value_.draw(ctx);
+            update_check_.draw(ctx);
+            update_result_.draw(ctx);
             changelog_caption_.draw(ctx);
             for (size_t i = 0; i < changelog_version_.size(); ++i) {
                 changelog_version_[i].draw(ctx);
@@ -1469,6 +1511,9 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 icon_search_.handle_event(event, ui);
                 forward_events(icon_tiles_, event, ui);
                 icons_view_.handle_event(event, ui);
+                break;
+            case Page::About:
+                update_check_.handle_event(event, ui);
                 break;
             default:
                 break;

@@ -105,10 +105,12 @@ endif()
 add_executable(aetherui
     src/app/main.cpp
     src/app/app.cpp
+    src/app/changelog.cpp
     src/app/gallery.cpp
     src/gfx/surface.cpp
     src/gfx/raster.cpp
     src/gfx/painter.cpp
+    src/platform/http.cpp
     src/platform/window.cpp
     src/platform/wayland_surface.cpp
     src/platform/distro.cpp
@@ -155,6 +157,24 @@ endif()
 # Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
 if(MSVC)
     target_link_options(aetherui PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()
+
+# ------------------------------------------------------- HTTPS（更新日志拉取）
+# 启动时从仓库拉 changelog.json：Windows 直接用系统的 WinHTTP，Linux 用 libcurl。
+# 没装 libcurl 的开发包也能编，只是拿不到远端日志（退回内置条目）。
+if(WIN32)
+    target_link_libraries(aetherui PRIVATE winhttp)
+elseif(UNIX AND NOT APPLE)
+    # 代码里用了 std::thread 拉更新日志，老工具链需要显式连 pthread。
+    find_package(Threads REQUIRED)
+    target_link_libraries(aetherui PRIVATE Threads::Threads)
+    find_package(CURL)
+    if(CURL_FOUND)
+        target_link_libraries(aetherui PRIVATE CURL::libcurl)
+        target_compile_definitions(aetherui PRIVATE AETHERUI_HAVE_CURL=1)
+    else()
+        message(STATUS "未找到 libcurl：只显示内置更新日志（Ubuntu/deepin 装 libcurl4-openssl-dev）")
+    endif()
 endif()
 
 # 安装名：X11 版与 Wayland 版用不同名字（aetherui / aetherui-wayland），可同时安装。
