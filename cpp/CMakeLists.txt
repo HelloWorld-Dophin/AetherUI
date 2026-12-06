@@ -160,8 +160,9 @@ if(MSVC)
 endif()
 
 # ------------------------------------------------------- HTTPS（更新日志拉取）
-# 启动时从仓库拉 changelog.json：Windows 直接用系统的 WinHTTP，Linux 用 libcurl。
-# 没装 libcurl 的开发包也能编，只是拿不到远端日志（退回内置条目）。
+# 启动时从仓库拉 changelog.json：Windows 直接用系统的 WinHTTP，Linux 运行时 dlopen libcurl。
+# 不链接 libcurl：这样 deb 只需系统自带的那份，不会带出 libcurl4t64 这类发行版特定依赖。
+# 没装开发包也能编，只是拿不到远端日志（退回内置条目）。
 if(WIN32)
     target_link_libraries(aetherui PRIVATE winhttp)
 elseif(UNIX AND NOT APPLE)
@@ -170,10 +171,11 @@ elseif(UNIX AND NOT APPLE)
     target_link_libraries(aetherui PRIVATE Threads::Threads)
     find_package(CURL)
     if(CURL_FOUND)
-        target_link_libraries(aetherui PRIVATE CURL::libcurl)
+        target_include_directories(aetherui PRIVATE ${CURL_INCLUDE_DIRS})
         target_compile_definitions(aetherui PRIVATE AETHERUI_HAVE_CURL=1)
+        target_link_libraries(aetherui PRIVATE ${CMAKE_DL_LIBS})
     else()
-        message(STATUS "未找到 libcurl：只显示内置更新日志（Ubuntu/deepin 装 libcurl4-openssl-dev）")
+        message(STATUS "未找到 libcurl 头文件：只显示内置更新日志（Ubuntu/deepin 装 libcurl4-openssl-dev）")
     endif()
 endif()
 
