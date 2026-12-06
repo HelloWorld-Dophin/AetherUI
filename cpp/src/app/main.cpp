@@ -72,6 +72,9 @@ aether::Page page_from_name(const char* name) {
     if (std::strcmp(name, "textbox") == 0) {
         return aether::Page::TextBox;
     }
+    if (std::strcmp(name, "number") == 0) {
+        return aether::Page::Number;
+    }
     if (std::strcmp(name, "button") == 0) {
         return aether::Page::Button;
     }

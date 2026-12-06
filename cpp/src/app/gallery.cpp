@@ -34,10 +34,11 @@ constexpr float kInfoLabelWidth = 88.0f;
 
 // 关于页的更新日志（最新的在前）。
 const ChangelogEntry kChangelog[] = {
-    {"0.1.5", "2026-12-05",
+    {"0.1.5", "2026-12-06",
      "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）、ColorButton 彩色按钮"
-     "（圆形 / 圆角矩形 / 直角矩形）与 ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / "
-     "禁用态）；画板演示页全部由现有控件拼装。"},
+     "（圆形 / 圆角矩形 / 直角矩形）、ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / "
+     "暂停 / 错误态）与 NumberBox 数字框（范围钳制 / 步进 / 整数与小数模式 / 基准值）；"
+     "画板演示页全部由现有控件拼装。"},
     {"0.1.4", "2026-12-05",
      "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
      "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
@@ -114,6 +115,7 @@ Gallery::Gallery(TextRenderer& text, const std::string& title, const AppIcon& ic
 void Gallery::build_widgets() {
     icon_home_ = icons::index_of("HOME");
     icon_cursor_ = icons::index_of("CURSOR");
+    icon_number_ = icons::index_of("ARROW_SORT");
     icon_control_button_ = icons::index_of("CONTROL_BUTTON");
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
@@ -128,27 +130,27 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：10 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：11 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[11] = {
+    } nav_specs[12] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
-        {"按钮", icon_control_button_}, {"下拉框", icon_chevron_down_},
-        {"开关", icon_toggle_},         {"滑块", icon_slider_},
-        {"加载条", icon_progress_},     {"画板", icon_canvas_},
-        {"字体", icon_text_font_},      {"图标", icon_grid_},
-        {"关于", icon_info_},
+        {"数字框", icon_number_},       {"按钮", icon_control_button_},
+        {"下拉框", icon_chevron_down_}, {"开关", icon_toggle_},
+        {"滑块", icon_slider_},         {"加载条", icon_progress_},
+        {"画板", icon_canvas_},         {"字体", icon_text_font_},
+        {"图标", icon_grid_},           {"关于", icon_info_},
     };
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 11; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[10].label;
-    about.icon = nav_specs[10].icon;
+    about.label = nav_specs[11].label;
+    about.icon = nav_specs[11].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -168,6 +170,42 @@ void Gallery::build_widgets() {
     for (TextBox& box : boxes_) {
         box.right_icon = box.right_icon_custom ? icon_info_ : icon_dismiss_;
     }
+
+    // ---- 数字框：整数 / 小数 / 大步长 / 禁用 ----
+    number_boxes_.assign(4, NumberBox{});
+    number_boxes_[0].mode = NumberMode::Integer;
+    number_boxes_[0].min_value = -100.0;
+    number_boxes_[0].max_value = 100.0;
+    number_boxes_[0].step = 1.0;
+    number_boxes_[0].placeholder = "整数 -100 ~ 100 · 步进 1";
+    number_boxes_[0].base_value = 0.0;
+    number_boxes_[0].default_value = 42.0;
+    number_boxes_[0].set_value(42.0);
+    number_boxes_[1].mode = NumberMode::Decimal;
+    number_boxes_[1].min_value = -100.0;
+    number_boxes_[1].max_value = 100.0;
+    number_boxes_[1].step = 0.5;
+    number_boxes_[1].placeholder = "小数 -100 ~ 100 · 步进 0.5";
+    number_boxes_[1].base_value = 0.0;
+    number_boxes_[1].default_value = -12.5;
+    number_boxes_[1].set_value(-12.5);
+    number_boxes_[2].mode = NumberMode::Integer;
+    number_boxes_[2].min_value = 0.0;
+    number_boxes_[2].max_value = 1000.0;
+    number_boxes_[2].step = 10.0;
+    number_boxes_[2].placeholder = "整数 0 ~ 1000 · 步进 10";
+    number_boxes_[2].base_value = 100.0;
+    number_boxes_[2].default_value = 300.0;
+    number_boxes_[2].set_value(300.0);
+    number_boxes_[3].mode = NumberMode::Integer;
+    number_boxes_[3].min_value = 0.0;
+    number_boxes_[3].max_value = 100.0;
+    number_boxes_[3].step = 5.0;
+    number_boxes_[3].placeholder = "禁用状态";
+    number_boxes_[3].base_value = 0.0;
+    number_boxes_[3].default_value = 60.0;
+    number_boxes_[3].set_value(60.0);
+    number_boxes_[3].disabled = true;
 
     // ---- 下拉框：四种组合 ----
     const struct {
@@ -306,8 +344,8 @@ void Gallery::build_widgets() {
         slider.set_default_value(slider_values[i]);
     }
 
-    // ---- 加载条：默认 / 显示数值 / 不确定 / 禁用 ----
-    progress_bars_.assign(4, ProgressBar{});
+    // ---- 加载条：默认 / 显示数值 / 不确定 / 暂停 / 错误 / 禁用 ----
+    progress_bars_.assign(6, ProgressBar{});
     progress_bars_[0].label = "默认";
     progress_bars_[0].value = 0.4f;
     progress_bars_[1].label = "显示当前值";
@@ -315,10 +353,18 @@ void Gallery::build_widgets() {
     progress_bars_[1].show_value = true;
     progress_bars_[2].label = "不确定";
     progress_bars_[2].indeterminate = true;
-    progress_bars_[3].label = "禁用";
-    progress_bars_[3].value = 0.3f;
+    progress_bars_[3].label = "暂停";
+    progress_bars_[3].value = 0.55f;
     progress_bars_[3].show_value = true;
-    progress_bars_[3].disabled = true;
+    progress_bars_[3].set_state(ProgressState::Paused, 0.0);
+    progress_bars_[4].label = "错误";
+    progress_bars_[4].value = 0.75f;
+    progress_bars_[4].show_value = true;
+    progress_bars_[4].set_state(ProgressState::Error, 0.0);
+    progress_bars_[5].label = "禁用";
+    progress_bars_[5].value = 0.3f;
+    progress_bars_[5].show_value = true;
+    progress_bars_[5].disabled = true;
     for (ProgressBar& bar : progress_bars_) {
         bar.track_width = kSliderTrackWidth;
     }
@@ -492,6 +538,11 @@ void Gallery::refresh_focus_targets() {
                 focus_.add(&box);
             }
             break;
+        case Page::Number:
+            for (NumberBox& box : number_boxes_) {
+                focus_.add(&box);
+            }
+            break;
         case Page::Slider:
             for (Slider& slider : sliders_) {
                 focus_.add(&slider);
@@ -611,6 +662,9 @@ void Gallery::layout(double now) {
         case Page::TextBox:
             content_bottom = layout_text_box(top, s);
             break;
+        case Page::Number:
+            content_bottom = layout_number(top, s);
+            break;
         case Page::Button:
             content_bottom = layout_button(top, s);
             break;
@@ -689,6 +743,29 @@ float Gallery::layout_text_box(float top, float s) {
         bottom = box.field.bottom();
     }
     return bottom;
+}
+
+float Gallery::layout_number(float top, float s) {
+    const Theme& theme = themes_.theme();
+    VStack stack;
+    stack.reset(page_x_, top, content_w_, kSectionGap * s);
+    float bottom = top;
+    for (NumberBox& box : number_boxes_) {
+        box.measure(s);
+        box.place(page_x_, stack.next(box.height));
+        bottom = box.field.bottom();
+    }
+
+    note_.text =
+        "只接受数字：min_value / max_value 限制范围（失焦或步进后钳制），step 为步进量，"
+        "mode 选整数或小数；输入中右侧出现清除 ×，上下箭头与 ↑ / ↓ 键按步长增减。"
+        "清空后失焦会自动切回 base_value（基准值），reset() 恢复 default_value（默认值）。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, bottom + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
 }
 
 float Gallery::layout_button(float top, float s) {
@@ -807,8 +884,9 @@ float Gallery::layout_progress(float top, float s) {
     }
 
     note_.text =
-        "确定型按 value 填充强调色（0..1）并可显示百分比；不确定型无需外部计时，滑块由绘制时刻"
-        "驱动向右拉开再收拢。";
+        "背景为 2 高细线，高亮条 4 高、圆角收口；确定型按 value（0..1）填充并可显示百分比，"
+        "不确定型无需外部计时。暂停 / 错误只改变高亮条颜色（浅色 #9D5D00 / #C42B1C，深色 "
+        "#FCE100 / #FF99A4），set_state 切换时高亮条先向左收拢再拉伸回原位。";
     note_.face = kFaceRegular;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Secondary;
@@ -1041,6 +1119,12 @@ void Gallery::draw_page(const Context& ctx) {
                 box.draw(ctx);
             }
             break;
+        case Page::Number:
+            for (const NumberBox& box : number_boxes_) {
+                box.draw(ctx);
+            }
+            note_.draw(ctx);
+            break;
         case Page::Button:
             for (const Button& button : buttons_) {
                 button.draw(ctx);
@@ -1136,6 +1220,8 @@ std::string Gallery::page_title() const {
             return "欢迎使用 AetherUI";
         case Page::TextBox:
             return "输入框";
+        case Page::Number:
+            return "数字框";
         case Page::Button:
             return "按钮";
         case Page::Dropdown:
@@ -1165,6 +1251,9 @@ std::string Gallery::page_caption() const {
         case Page::TextBox:
             return "TextBox · 圆角 6 · 内边距 12 / 10 · Elevation 1 · 自定义右侧图标点击 " +
                    std::to_string(boxes_[kBoxIcon].right_clicks) + " 次";
+        case Page::Number:
+            return "NumberBox · 圆角 6 · 只接受数字 · 范围钳制 · 步进按钮与 ↑↓ 键 · 输入中显示清除 "
+                   "× · 整数 / 小数模式";
         case Page::Button:
             return "Button · Primary / Standard · 图标 / 文字 / 禁用 · 四态（Normal / "
                    "PointerOver / Pressed / Disabled）· 自动内容尺寸 + 最小高度兜底";
@@ -1177,8 +1266,8 @@ std::string Gallery::page_caption() const {
             return "Slider · 轨道 4 / 圆角 2 · 手柄直径 20（内点 12 → 悬停 14 → 按下 10）· "
                    "点击跳转 / 拖拽逐格步进 / 方向键 / Home / End";
         case Page::Progress:
-            return "ProgressBar · 轨道 4 / 圆角 2 · 确定型按 value 填充 · 可选百分比 · "
-                   "不确定态向右拉开 / 收拢";
+            return "ProgressBar · 背景细线 2 / 高亮条 4 · 确定型按 value 填充 · 可选百分比 · "
+                   "不确定态滑过轨道 · 暂停 / 错误换高亮色并带收拢 → 拉伸切换动画";
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
         case Page::Canvas:
@@ -1257,6 +1346,9 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
         switch (page_) {
             case Page::TextBox:
                 forward_events(boxes_, event, ui);
+                break;
+            case Page::Number:
+                forward_events(number_boxes_, event, ui);
                 break;
             case Page::Button:
                 forward_events(buttons_, event, ui);

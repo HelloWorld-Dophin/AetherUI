@@ -1,7 +1,7 @@
 ﻿//! Gallery：控件库的演示窗口。
 //!
 //! 左侧 NavigationView + 自绘 TitleBar + 右上角主题下拉框；
-//! 页面：主页 / 输入框 / 按钮 / 下拉框 / 开关 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于。
+//! 页面：主页 / 输入框 / 数字框 / 按钮 / 下拉框 / 开关 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于。
 //! 本文件只做「组合 + 调用控件」：命中测试、事件分发、焦点、滚动、主题
 //! 全部由 ui 层的控件自己完成。
 
@@ -22,6 +22,7 @@
 #include "ui/icon_tile.h"
 #include "ui/label.h"
 #include "ui/navigation.h"
+#include "ui/number_box.h"
 #include "ui/progress_bar.h"
 #include "ui/scroll_view.h"
 #include "ui/slider.h"
@@ -35,6 +36,7 @@ namespace aether {
 enum class Page {
     Home,
     TextBox,
+    Number,
     Button,
     Dropdown,
     Toggle,
@@ -129,6 +131,7 @@ private:
     /// 各页面布局：返回内容底边（屏幕像素），用于给内容区滚动条算内容高度。
     float layout_home(float top, float s);
     float layout_text_box(float top, float s);
+    float layout_number(float top, float s);
     float layout_button(float top, float s);
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
@@ -168,6 +171,8 @@ private:
     Dropdown theme_dropdown_;
 
     std::vector<TextBox> boxes_;
+    /// 数字框演示：整数 / 小数 / 大步长 / 禁用。
+    std::vector<NumberBox> number_boxes_;
     std::vector<Dropdown> dropdowns_;
     std::vector<Dropdown> placement_dropdowns_;
     std::vector<Button> buttons_;
@@ -235,6 +240,7 @@ private:
     // 图标下标（构造时解析一次）。
     int icon_home_ = -1;
     int icon_cursor_ = -1;
+    int icon_number_ = -1;
     int icon_control_button_ = -1;
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;

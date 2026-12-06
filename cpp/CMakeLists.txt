@@ -133,6 +133,7 @@ add_executable(aetherui
     src/ui/canvas.cpp
     src/ui/color_button.cpp
     src/ui/text_box.cpp
+    src/ui/number_box.cpp
     src/ui/dropdown.cpp
     src/ui/navigation.cpp
     src/ui/scroll_bar.cpp

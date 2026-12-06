@@ -6,9 +6,10 @@
 namespace aether {
 namespace {
 
-// 尺寸沿用 WinUI 3 ProgressBar 规格（逻辑点）。
+// 尺寸（逻辑点）：背景是一条细线，高亮条比它粗，两者垂直居中。
 constexpr float kRowHeight = 40.0f;
-constexpr float kTrackHeight = 4.0f;
+constexpr float kTrackHeight = 2.0f;
+constexpr float kBarHeight = 4.0f;
 constexpr float kValueGap = 16.0f;
 constexpr float kDisabledOpacity = 0.55f;
 /// 不确定态单次循环时长（秒）与滑块宽度（占轨道宽度的比例）的中间值与呼吸幅度。
@@ -16,11 +17,56 @@ constexpr float kIndeterminatePeriod = 1.6f;
 constexpr float kFlowWidthMid = 0.42f;
 constexpr float kFlowWidthHalf = 0.14f;
 constexpr float kPi = 3.14159265f;
+/// 状态切换动画：先向左收拢再拉伸回原位，合计 0.6 秒。
+constexpr float kSwitchDuration = 0.6f;
+constexpr float kShrinkPart = 0.45f;
 
 /// 按倍率压低 alpha（token 自带不透明度，不能直接覆盖）。
 Color dim(Color c, float factor) { return with_alpha(c, c.a * factor); }
 
+float smooth(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/// 暂停 / 错误状态的高亮色（浅色 / 深色主题各一套）。
+Color state_color(ProgressState state, bool dark) {
+    switch (state) {
+        case ProgressState::Paused:
+            return color_hex(dark ? 0xFCE100 : 0x9D5D00);
+        case ProgressState::Error:
+            return color_hex(dark ? 0xFF99A4 : 0xC42B1C);
+        default:
+            return color_hex(0x000000);
+    }
+}
+
 }  // namespace
+
+void ProgressBar::set_state(ProgressState next, double now) {
+    if (next == state) {
+        return;
+    }
+    state = next;
+    switch_at_ = now;
+}
+
+float ProgressBar::switch_scale(double now) const {
+    const float t = static_cast<float>((now - switch_at_) / kSwitchDuration);
+    if (t >= 1.0f || t <= 0.0f) {
+        return 1.0f;
+    }
+    // 前半段向左收拢到 0，后半段再从左侧拉伸回原本长度。
+    return t < kShrinkPart ? 1.0f - smooth(t / kShrinkPart)
+                           : smooth((t - kShrinkPart) / (1.0f - kShrinkPart));
+}
+
+bool ProgressBar::animating(double now) const {
+    if (disabled) {
+        return false;
+    }
+    return indeterminate || now - switch_at_ < kSwitchDuration;
+}
 
 void ProgressBar::measure(TextRenderer& text, const Theme& theme, float s) {
     rect.h = kRowHeight * s;
@@ -44,7 +90,13 @@ void ProgressBar::draw(const Context& ctx) const {
     const Theme& theme = ctx.theme;
     const float s = ctx.s;
     const float opacity = disabled ? kDisabledOpacity : 1.0f;
-    const float radius = track.h * 0.5f;
+    const float bar_h = kBarHeight * s;
+    const float bar_radius = bar_h * 0.5f;
+    const float cy = track.y + track.h * 0.5f;
+    const float scale = switch_scale(ctx.now);
+    const Color tint = state == ProgressState::Normal ? theme.accent_fill_default
+                                                      : state_color(state, ctx.dark);
+    const Color bar_fill = dim(tint, opacity);
 
     if (!label.empty()) {
         const float line_h = theme.body.line_height * s;
@@ -53,7 +105,8 @@ void ProgressBar::draw(const Context& ctx) const {
                   disabled ? theme.text_disabled : theme.text_primary);
     }
 
-    painter.fill_round_rect(track, radius, dim(theme.slider_track_fill, opacity));
+    // 背景只用一条细线，高亮条画在它上面。
+    painter.fill_round_rect(track, track.h * 0.5f, dim(theme.slider_track_fill, opacity));
 
     if (indeterminate) {
         if (disabled) {
@@ -65,22 +118,24 @@ void ProgressBar::draw(const Context& ctx) const {
         const float width =
             track.w * (kFlowWidthMid - kFlowWidthHalf * std::cos(2.0f * kPi * phase));
         const float x = track.x - width + (track.w + width) * phase;
-        // 只画轨道内的可见段，并按轨道两端的圆角收口：高亮不会盖住圆角，而是嵌在里面。
+        // 只画轨道内的可见段，并按轨道两端的范围收口。
         const float x0 = std::max(x, track.x);
         const float x1 = std::min(x + width, track.right());
-        if (x1 > x0) {
-            painter.fill_round_rect(Rect{x0, track.y, x1 - x0, track.h}, radius,
-                                    theme.accent_fill_default);
+        const float visible = (x1 - x0) * scale;
+        if (visible > 0.0f) {
+            painter.fill_round_rect(Rect{x0, cy - bar_h * 0.5f, visible, bar_h}, bar_radius,
+                                    bar_fill);
         }
         return;
     }
 
     const float clamped = std::clamp(value, 0.0f, 1.0f);
-    const float filled = track.w * clamped;
+    // 填充段至少一个高亮条高度，避免极小值看起来像圆点缺失。
+    const float base = std::max(track.w * clamped, bar_h);
+    const float filled = std::min(base * scale, track.w);
     if (filled > 0.0f) {
-        // 填充段至少一个轨道高，避免极小值看起来像圆点缺失。
-        painter.fill_round_rect(Rect{track.x, track.y, std::max(filled, track.h), track.h}, radius,
-                                dim(theme.accent_fill_default, opacity));
+        painter.fill_round_rect(Rect{track.x, cy - bar_h * 0.5f, filled, bar_h}, bar_radius,
+                                bar_fill);
     }
 
     if (show_value) {
