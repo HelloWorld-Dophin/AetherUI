@@ -1,9 +1,9 @@
 {
   "format": 1,
-  "latest": "0.1.5-fix",
+  "latest": "0.1.6",
   "entries": [
     {
-      "version": "0.1.5-fix",
+      "version": "0.1.6",
       "date": "2026-12-06",
       "notes": "修复 deb 在 deepin 25 上提示「依赖关系不满足：libcurl4t64」：Linux 改为运行时加载系统自带的 libcurl，包依赖只剩 libc6 / libstdc++6 / libgcc-s1；系统没有 libcurl 时检查更新退回内置日志。"
     },

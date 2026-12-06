@@ -393,7 +393,7 @@ struct ChangelogFeed::State {
     bool running = false;
 };
 
-const char* app_version() { return "0.1.5-fix"; }
+const char* app_version() { return "0.1.6"; }
 
 bool version_is_newer(const std::string& latest, const std::string& current) {
     // 按非数字切段（"0.1.5" → 0,1,5），逐段比数字；缺的段按 0 算。
@@ -434,9 +434,9 @@ bool version_is_newer(const std::string& latest, const std::string& current) {
 const Changelog& builtin_changelog() {
     // 最新的在前；远端拉不到时就用这一份。
     static const Changelog kBuiltin = {
-        "0.1.5-fix",
+        "0.1.6",
         {
-            {"0.1.5-fix", "2026-12-06",
+            {"0.1.6", "2026-12-06",
              "修复 deb 在 deepin 25 上提示「依赖关系不满足：libcurl4t64」：Linux 改为运行时加载"
              "系统自带的 libcurl，包依赖只剩 libc6 / libstdc++6 / libgcc-s1；系统没有 libcurl 时"
              "检查更新退回内置日志。"},
