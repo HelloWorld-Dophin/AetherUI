@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "version": "0.1.5",
+      "date": "2026-12-06",
+      "notes": "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）、ColorButton 彩色按钮（圆形 / 圆角矩形 / 直角矩形）、ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / 暂停 / 错误态）与 NumberBox 数字框（范围钳制 / 步进 / 整数与小数模式 / 基准值）；画板演示页全部由现有控件拼装。"
+    },
+    {
+      "version": "0.1.4",
+      "date": "2026-12-05",
+      "notes": "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"
+    },
+    {
+      "version": "0.1.3",
+      "date": "2026-12-02",
+      "notes": "滑块封装为 Slider 控件；exe 内嵌应用图标；修复 X11 任务栏图标闪动。"
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-11-29",
+      "notes": "新增滑块控件演示、图标改用 lunasvg 渲染、更新日志。"
+    },
+    {
+      "version": "0.1.1",
+      "date": "2026-11-28",
+      "notes": "关于页显示系统版本，封装 Label 控件，Windows 单文件 exe 打包。"
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-11-26",
+      "notes": "首个 deb 包与 GitHub Actions 打包流程。"
+    }
+  ]
+}
