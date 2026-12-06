@@ -37,8 +37,9 @@ const ChangelogEntry kChangelog[] = {
     {"0.1.5", "2026-12-06",
      "新增 Canvas 画板控件（绘制 / 颜色 / 粗细接口，橡皮为真擦除）、ColorButton 彩色按钮"
      "（圆形 / 圆角矩形 / 直角矩形）、ProgressBar 加载条控件（确定型 / 不确定型 / 百分比 / "
-     "暂停 / 错误态）与 NumberBox 数字框（范围钳制 / 步进 / 整数与小数模式 / 基准值）；"
-     "画板演示页全部由现有控件拼装。"},
+     "暂停 / 错误态）、NumberBox 数字框（范围钳制 / 步进 / 整数与小数模式 / 基准值）"
+     "与 RadioButton 单选控件（选中环由小放大、悬停 / 按下补间）；画板演示页全部由现有控件"
+     "拼装。"},
     {"0.1.4", "2026-12-05",
      "新增 Deepin 25 / treeland 原生 Wayland 版：wl_shm 上屏、标题栏拖动与边缘缩放，"
      "并修复该环境下输入框收不到键盘输入；CI 同时产出 Windows / X11 / Wayland 三份独立产物。"},
@@ -53,6 +54,9 @@ constexpr int kChangelogCount = static_cast<int>(sizeof(kChangelog) / sizeof(kCh
 // 滑块演示的排版：说明列与轨道宽度（控件内部的尺寸见 ui/slider.cpp）。
 constexpr float kSliderLabelWidth = 120.0f;
 constexpr float kSliderTrackWidth = 320.0f;
+
+/// 单选框演示的横向间距。
+constexpr float kRadioGap = 32.0f;
 
 /// 画板演示的绘图区高度。
 constexpr float kCanvasHeight = 320.0f;
@@ -119,6 +123,7 @@ void Gallery::build_widgets() {
     icon_control_button_ = icons::index_of("CONTROL_BUTTON");
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
+    icon_radio_ = icons::index_of("CHECKMARK_CIRCLE");
     icon_slider_ = icons::index_of("FILTER");
     icon_progress_ = icons::index_of("ARROW_TRENDING");
     icon_canvas_ = icons::index_of("EDIT");
@@ -130,27 +135,28 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：11 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：12 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[12] = {
+    } nav_specs[13] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
         {"数字框", icon_number_},       {"按钮", icon_control_button_},
         {"下拉框", icon_chevron_down_}, {"开关", icon_toggle_},
-        {"滑块", icon_slider_},         {"加载条", icon_progress_},
-        {"画板", icon_canvas_},         {"字体", icon_text_font_},
-        {"图标", icon_grid_},           {"关于", icon_info_},
+        {"单选", icon_radio_},          {"滑块", icon_slider_},
+        {"加载条", icon_progress_},     {"画板", icon_canvas_},
+        {"字体", icon_text_font_},      {"图标", icon_grid_},
+        {"关于", icon_info_},
     };
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 12; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[11].label;
-    about.icon = nav_specs[11].icon;
+    about.label = nav_specs[12].label;
+    about.icon = nav_specs[12].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -326,6 +332,28 @@ void Gallery::build_widgets() {
     toggles_[1].set_default_on(true);
     toggles_[1].disabled = true;
 
+    // ---- 单选：一组三个（互斥）+ 两个禁用示例 ----
+    radios_.assign(5, RadioButton{});
+    radios_[0].label = "运行中";
+    radios_[1].label = "已暂停";
+    radios_[2].label = "已停止";
+    radios_[3].label = "禁用（未选中）";
+    radios_[3].disabled = true;
+    radios_[4].label = "禁用（已选中）";
+    radios_[4].disabled = true;
+    radios_[4].set_default_checked(true);
+    radios_[0].set_default_checked(true);
+    for (int i = 0; i < 3; ++i) {
+        radios_[static_cast<size_t>(i)].on_select = [this, i]() {
+            // 组内互斥由使用方维护：选中自己，其余全部取消。
+            for (int k = 0; k < 3; ++k) {
+                if (k != i) {
+                    radios_[static_cast<size_t>(k)].set_checked(false, now_);
+                }
+            }
+        };
+    }
+
     // ---- 滑块：默认 / 显示数值 / 步进 10% / 禁用 ----
     sliders_.assign(4, Slider{});
     sliders_[0].label = "默认";
@@ -344,29 +372,27 @@ void Gallery::build_widgets() {
         slider.set_default_value(slider_values[i]);
     }
 
-    // ---- 加载条：默认 / 显示数值 / 不确定 / 暂停 / 错误 / 禁用 ----
-    progress_bars_.assign(6, ProgressBar{});
-    progress_bars_[0].label = "默认";
-    progress_bars_[0].value = 0.4f;
-    progress_bars_[1].label = "显示当前值";
-    progress_bars_[1].value = 0.65f;
-    progress_bars_[1].show_value = true;
-    progress_bars_[2].label = "不确定";
-    progress_bars_[2].indeterminate = true;
-    progress_bars_[3].label = "暂停";
-    progress_bars_[3].value = 0.55f;
-    progress_bars_[3].show_value = true;
-    progress_bars_[3].set_state(ProgressState::Paused, 0.0);
-    progress_bars_[4].label = "错误";
-    progress_bars_[4].value = 0.75f;
-    progress_bars_[4].show_value = true;
-    progress_bars_[4].set_state(ProgressState::Error, 0.0);
-    progress_bars_[5].label = "禁用";
-    progress_bars_[5].value = 0.3f;
-    progress_bars_[5].show_value = true;
-    progress_bars_[5].disabled = true;
-    for (ProgressBar& bar : progress_bars_) {
-        bar.track_width = kSliderTrackWidth;
+    // ---- 加载条：单条演示，右侧单选切换状态 ----
+    progress_bar_.value = 0.45f;
+    progress_bar_.indeterminate = true;  // 运行中连续循环，暂停 / 错误定格
+    progress_bar_.track_width = kSliderTrackWidth;
+    progress_state_caption_.text = "加载条状态";
+    progress_state_caption_.style = TextStyle::Caption;
+    progress_state_caption_.role = TextRole::Secondary;
+    progress_states_.assign(3, RadioButton{});
+    const char* state_names[3] = {"运行中", "暂停", "错误"};
+    for (int i = 0; i < 3; ++i) {
+        RadioButton& radio = progress_states_[static_cast<size_t>(i)];
+        radio.label = state_names[i];
+        radio.set_default_checked(i == 0);
+        radio.on_select = [this, i]() {
+            for (int k = 0; k < 3; ++k) {
+                if (k != i) {
+                    progress_states_[static_cast<size_t>(k)].set_checked(false, now_);
+                }
+            }
+            progress_bar_.set_state(static_cast<ProgressState>(i), now_);
+        };
     }
 
     // ---- 画板：画布只提供绘制接口，工具全部由现有控件拼装 ----
@@ -389,7 +415,7 @@ void Gallery::build_widgets() {
                 canvas_colors_[k].selected = k == i;
             }
             canvas_.set_brush_color(canvas_palette_[i]);
-            canvas_eraser_.on = false;
+            canvas_eraser_.set_on(false, now_, themes_.theme());
         };
     }
     canvas_.set_brush_color(canvas_palette_[0]);
@@ -543,6 +569,16 @@ void Gallery::refresh_focus_targets() {
                 focus_.add(&box);
             }
             break;
+        case Page::Radio:
+            for (RadioButton& radio : radios_) {
+                focus_.add(&radio);
+            }
+            break;
+        case Page::Progress:
+            for (RadioButton& radio : progress_states_) {
+                focus_.add(&radio);
+            }
+            break;
         case Page::Slider:
             for (Slider& slider : sliders_) {
                 focus_.add(&slider);
@@ -673,6 +709,9 @@ void Gallery::layout(double now) {
             break;
         case Page::Toggle:
             content_bottom = layout_toggle(top, s);
+            break;
+        case Page::Radio:
+            content_bottom = layout_radio(top, s);
             break;
         case Page::Slider:
             content_bottom = layout_slider(top, s);
@@ -854,6 +893,37 @@ float Gallery::layout_toggle(float top, float s) {
     return y;
 }
 
+float Gallery::layout_radio(float top, float s) {
+    const Theme& theme = themes_.theme();
+    float y = top;
+    // 第一行一组（互斥），第二行是禁用示例。
+    const int row_ends[2][2] = {{0, 3}, {3, 5}};
+    for (const auto& row : row_ends) {
+        float x = page_x_;
+        float row_h = 0.0f;
+        for (int i = row[0]; i < row[1]; ++i) {
+            RadioButton& radio = radios_[static_cast<size_t>(i)];
+            radio.measure(text_, theme, s);
+            radio.place(x, y, s);
+            x += radio.rect.w + kRadioGap * s;
+            row_h = std::max(row_h, radio.rect.h);
+        }
+        y += row_h + kRowGap * s;
+    }
+
+    note_.text =
+        "圆环直径 20：选中为强调色粗环（环厚 4，中间透出背景），选中瞬间从中心放大；"
+        "未选中为中性细环（1），悬停有一层很浅的灰底衬。悬停 / 按下时内孔按滑块圆点同一套"
+        "半径补间（6 → 7 → 5），环厚随之变细 / 加粗。组内互斥由使用方维护："
+        "在 on_select 里把其他项 set_checked(false)。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
+}
+
 float Gallery::layout_slider(float top, float s) {
     const Theme& theme = themes_.theme();
     float y = top;
@@ -875,23 +945,31 @@ float Gallery::layout_slider(float top, float s) {
 
 float Gallery::layout_progress(float top, float s) {
     const Theme& theme = themes_.theme();
-    float y = top;
-    const float label_w = kSliderLabelWidth * s;
-    for (ProgressBar& bar : progress_bars_) {
-        bar.measure(text_, theme, s);
-        bar.place(page_x_, y, label_w, s);
-        y += bar.rect.h + kRowGap * s;
+
+    // 左：单条加载条（无说明列、无百分比）。
+    progress_bar_.measure(text_, theme, s);
+    progress_bar_.place(page_x_, top, 0.0f, s);
+
+    // 右：状态单选（小标题 + 竖排三项）。
+    const float radio_x = page_x_ + progress_bar_.rect.w + 64.0f * s;
+    progress_state_caption_.layout(text_, theme, s, radio_x, top, 0.0f);
+    float y = progress_state_caption_.rect.bottom() + kRowGap * s;
+    for (RadioButton& radio : progress_states_) {
+        radio.measure(text_, theme, s);
+        radio.place(radio_x, y, s);
+        y += radio.rect.h;
     }
 
     note_.text =
-        "背景为 2 高细线，高亮条 4 高、圆角收口；确定型按 value（0..1）填充并可显示百分比，"
-        "不确定型无需外部计时。暂停 / 错误只改变高亮条颜色（浅色 #9D5D00 / #C42B1C，深色 "
-        "#FCE100 / #FF99A4），set_state 切换时高亮条先向左收拢再拉伸回原位。";
+        "背景为 2 高细线，高亮条 4 高、圆角收口；运行中为不确定态循环滑动（一段连贯滑过"
+        "轨道，不会出现两段）。右侧单选切到暂停 / 错误会换成警示色（浅色 #9D5D00 / "
+        "#C42B1C，深色 #FCE100 / #FF99A4），并先缩到最左端再展开到设定值 45%。";
     note_.face = kFaceRegular;
     note_.style = TextStyle::Caption;
     note_.role = TextRole::Secondary;
     note_.wrap = true;
-    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    note_.layout(text_, theme, s, page_x_,
+                 std::max(progress_bar_.rect.bottom(), y) + kSectionGap * s, content_w_);
     return note_.rect.bottom();
 }
 
@@ -929,7 +1007,7 @@ float Gallery::layout_canvas(float top, float s) {
     y += canvas_width_.rect.h + gap;
 
     // 工具状态同步给画布。
-    canvas_.set_eraser(canvas_eraser_.on);
+    canvas_.set_eraser(canvas_eraser_.is_on());
     canvas_.set_brush_width(1.0f + canvas_width_.value * 29.0f);
     canvas_.rect = Rect{page_x_, y, content_w_, kCanvasHeight * s};
     y = canvas_.rect.bottom() + kSectionGap * s;
@@ -1146,6 +1224,12 @@ void Gallery::draw_page(const Context& ctx) {
                 toggle.draw(ctx);
             }
             break;
+        case Page::Radio:
+            for (const RadioButton& radio : radios_) {
+                radio.draw(ctx);
+            }
+            note_.draw(ctx);
+            break;
         case Page::Slider:
             for (const Slider& slider : sliders_) {
                 slider.draw(ctx);
@@ -1153,8 +1237,10 @@ void Gallery::draw_page(const Context& ctx) {
             note_.draw(ctx);
             break;
         case Page::Progress:
-            for (const ProgressBar& bar : progress_bars_) {
-                bar.draw(ctx);
+            progress_bar_.draw(ctx);
+            progress_state_caption_.draw(ctx);
+            for (const RadioButton& radio : progress_states_) {
+                radio.draw(ctx);
             }
             note_.draw(ctx);
             break;
@@ -1228,6 +1314,8 @@ std::string Gallery::page_title() const {
             return "下拉框";
         case Page::Toggle:
             return "开关";
+        case Page::Radio:
+            return "单选";
         case Page::Slider:
             return "滑块";
         case Page::Progress:
@@ -1262,12 +1350,16 @@ std::string Gallery::page_caption() const {
         case Page::Toggle:
             return "ToggleSwitch · 点击切换 · 按住滑块拖拽实时跟随，松开后按轨道中点吸附 · 拖拽放大 "
                    "/ 回弹 · 禁用态不可交互";
+        case Page::Radio:
+            return "RadioButton · 圆环直径 20 · 选中为强调色粗环（4）/ 未选中细环（1）· "
+                   "悬停 / 按下内孔补间同滑块圆点（6 → 7 → 5）· 点击或 Space 选择 · "
+                   "组内互斥由调用方维护";
         case Page::Slider:
             return "Slider · 轨道 4 / 圆角 2 · 手柄直径 20（内点 12 → 悬停 14 → 按下 10）· "
                    "点击跳转 / 拖拽逐格步进 / 方向键 / Home / End";
         case Page::Progress:
-            return "ProgressBar · 背景细线 2 / 高亮条 4 · 确定型按 value 填充 · 可选百分比 · "
-                   "不确定态滑过轨道 · 暂停 / 错误换高亮色并带收拢 → 拉伸切换动画";
+            return "ProgressBar · 背景细线 2 / 高亮条 4 · 右侧单选切换状态（运行中 / 暂停 / 错误）"
+                   "· 切换带收拢 → 拉伸动画";
         case Page::Fonts:
             return "Fonts · 库内嵌字体直接调用，示例文本按对应字体族与字重渲染";
         case Page::Canvas:
@@ -1355,6 +1447,12 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 break;
             case Page::Toggle:
                 forward_events(toggles_, event, ui);
+                break;
+            case Page::Radio:
+                forward_events(radios_, event, ui);
+                break;
+            case Page::Progress:
+                forward_events(progress_states_, event, ui);
                 break;
             case Page::Slider:
                 forward_events(sliders_, event, ui);

@@ -20,6 +20,8 @@ constexpr float kPi = 3.14159265f;
 /// 状态切换动画：先向左收拢再拉伸回原位，合计 0.6 秒。
 constexpr float kSwitchDuration = 0.6f;
 constexpr float kShrinkPart = 0.45f;
+/// 数据变化时播放一次「收拢 → 展开到设定值」，合计 0.65 秒。
+constexpr float kRevealDuration = 0.65f;
 
 /// 按倍率压低 alpha（token 自带不透明度，不能直接覆盖）。
 Color dim(Color c, float factor) { return with_alpha(c, c.a * factor); }
@@ -65,7 +67,21 @@ bool ProgressBar::animating(double now) const {
     if (disabled) {
         return false;
     }
-    return indeterminate || now - switch_at_ < kSwitchDuration;
+    // 运行中（或不确定型）会一直动，其余状态只在切换 / 数据变化后的短动画里动。
+    if (indeterminate || state == ProgressState::Normal) {
+        return true;
+    }
+    return now - switch_at_ < kSwitchDuration || now - reveal_at_ < kRevealDuration;
+}
+
+float ProgressBar::reveal_scale(double now) const {
+    const float t = static_cast<float>((now - reveal_at_) / kRevealDuration);
+    if (t <= 0.0f || t >= 1.0f) {
+        return 1.0f;
+    }
+    // 前半段向右收拢到左端，后半段再向右展开到设定值。
+    return t < kShrinkPart ? 1.0f - smooth(t / kShrinkPart)
+                           : smooth((t - kShrinkPart) / (1.0f - kShrinkPart));
 }
 
 void ProgressBar::measure(TextRenderer& text, const Theme& theme, float s) {
@@ -108,13 +124,14 @@ void ProgressBar::draw(const Context& ctx) const {
     // 背景只用一条细线，高亮条画在它上面。
     painter.fill_round_rect(track, track.h * 0.5f, dim(theme.slider_track_fill, opacity));
 
-    if (indeterminate) {
+    if (indeterminate && state == ProgressState::Normal) {
         if (disabled) {
             return;
         }
         // 单段滑块连贯滑过：从轨道左外侧滑入、右侧滑出，下一轮再从左侧进来。行程里始终只有
         // 这一段，不会两段同时在轨道里；速度恒定，两端也不会停住或缩成小点。
-        const float phase = std::fmod(static_cast<float>(ctx.now) / kIndeterminatePeriod, 1.0f);
+        const float phase =
+            static_cast<float>(std::fmod(static_cast<float>(ctx.now) / kIndeterminatePeriod, 1.0f));
         const float width =
             track.w * (kFlowWidthMid - kFlowWidthHalf * std::cos(2.0f * kPi * phase));
         const float x = track.x - width + (track.w + width) * phase;
@@ -130,9 +147,18 @@ void ProgressBar::draw(const Context& ctx) const {
     }
 
     const float clamped = std::clamp(value, 0.0f, 1.0f);
+    // 运行中：数据一变就重放一次「收拢 → 展开」；暂停 / 错误只由状态切换动画驱动。
+    float reveal = 1.0f;
+    if (state == ProgressState::Normal) {
+        if (reveal_value_ < 0.0f || reveal_value_ != clamped) {
+            reveal_value_ = clamped;
+            reveal_at_ = ctx.now;
+        }
+        reveal = reveal_scale(ctx.now);
+    }
     // 填充段至少一个高亮条高度，避免极小值看起来像圆点缺失。
     const float base = std::max(track.w * clamped, bar_h);
-    const float filled = std::min(base * scale, track.w);
+    const float filled = std::min(base * scale * reveal, track.w);
     if (filled > 0.0f) {
         painter.fill_round_rect(Rect{track.x, cy - bar_h * 0.5f, filled, bar_h}, bar_radius,
                                 bar_fill);

@@ -1,7 +1,7 @@
 ﻿//! Gallery：控件库的演示窗口。
 //!
 //! 左侧 NavigationView + 自绘 TitleBar + 右上角主题下拉框；
-//! 页面：主页 / 输入框 / 数字框 / 按钮 / 下拉框 / 开关 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于。
+//! 页面：主页 / 输入框 / 数字框 / 按钮 / 下拉框 / 开关 / 单选 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于。
 //! 本文件只做「组合 + 调用控件」：命中测试、事件分发、焦点、滚动、主题
 //! 全部由 ui 层的控件自己完成。
 
@@ -24,6 +24,7 @@
 #include "ui/navigation.h"
 #include "ui/number_box.h"
 #include "ui/progress_bar.h"
+#include "ui/radio_button.h"
 #include "ui/scroll_view.h"
 #include "ui/slider.h"
 #include "ui/text_box.h"
@@ -40,6 +41,7 @@ enum class Page {
     Button,
     Dropdown,
     Toggle,
+    Radio,
     Slider,
     Progress,
     Canvas,
@@ -135,6 +137,7 @@ private:
     float layout_button(float top, float s);
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
+    float layout_radio(float top, float s);
     float layout_slider(float top, float s);
     float layout_progress(float top, float s);
     float layout_canvas(float top, float s);
@@ -178,12 +181,16 @@ private:
     std::vector<Button> buttons_;
     std::vector<IconTile> icon_tiles_;
     ToggleSwitch toggles_[2];
+    /// 单选框演示：一组三个 + 两个禁用示例。
+    std::vector<RadioButton> radios_;
 
     /// 滑块演示：默认 / 显示数值 / 步进 10% / 禁用。
     std::vector<Slider> sliders_;
 
-    /// 加载条演示：默认 / 显示数值 / 不确定 / 禁用。
-    std::vector<ProgressBar> progress_bars_;
+    /// 加载条演示：单条 + 右侧状态单选（运行中 / 暂停 / 错误）。
+    ProgressBar progress_bar_;
+    std::vector<RadioButton> progress_states_;
+    Label progress_state_caption_;
 
     /// 画板演示：画布 + 清空 / 撤销 / 橡皮 / 笔粗 + 颜色按钮。
     Canvas canvas_;
@@ -244,6 +251,7 @@ private:
     int icon_control_button_ = -1;
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;
+    int icon_radio_ = -1;
     int icon_slider_ = -1;
     int icon_progress_ = -1;
     int icon_canvas_ = -1;

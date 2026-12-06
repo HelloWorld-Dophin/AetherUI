@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "ui/widget.h"
@@ -11,8 +12,12 @@ namespace aether {
 
 struct ToggleSwitch : Widget {
     std::string label;
-    bool on = false;
     bool disabled = false;
+    /// 开关状态变化回调（点击 / 拖拽 / set_on 之后）。
+    std::function<void(bool)> on_change;
+
+    /// 当前开关状态，只读；改变状态用 set_on / set_default_on。
+    bool is_on() const { return on_; }
 
     bool hovered = false;
     bool pressed = false;
@@ -30,6 +35,8 @@ struct ToggleSwitch : Widget {
     Rect track;
 
     void set_default_on(bool value);
+    /// 以动画方式设置开关状态（等同于用户点击），滑块的位移会跟着补间。
+    void set_on(bool value, double now, const Theme& theme);
 
     /// 计算尺寸；`label_width` 由调用方用文本度量给出。
     void measure(float label_width, const Theme& theme, float s);
@@ -46,6 +53,10 @@ struct ToggleSwitch : Widget {
 
     bool hit_test(float x, float y) const override { return !disabled && rect.contains(x, y); }
     bool handle_event(const Event& event, const UiContext& ui) override;
+
+private:
+    /// 开关状态：颜色与滑块位置都由它派生，外部只能通过接口改。
+    bool on_ = false;
 };
 
 }  // namespace aether

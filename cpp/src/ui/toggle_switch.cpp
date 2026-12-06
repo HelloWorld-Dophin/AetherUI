@@ -28,7 +28,7 @@ Color track_fill(const ToggleSwitch& t, const Theme& theme) {
         return theme.toggle_disabled;
     }
     const bool active = t.pressed || t.dragging;
-    if (t.on) {
+    if (t.is_on()) {
         return (active || t.hovered) ? theme.toggle_track_on_focused : theme.toggle_track_on;
     }
     if (active) {
@@ -44,14 +44,14 @@ Color track_stroke(const ToggleSwitch& t, const Theme& theme) {
     if (t.disabled) {
         return theme.toggle_disabled;
     }
-    return t.on ? theme.neutral_stroke_subtle : theme.toggle_thumb_stroke_off;
+    return t.is_on() ? theme.neutral_stroke_subtle : theme.toggle_thumb_stroke_off;
 }
 
 Color thumb_fill(const ToggleSwitch& t, const Theme& theme) {
     if (t.disabled) {
         return theme.neutral_background_1;
     }
-    return t.on ? theme.toggle_thumb_fill_on : theme.toggle_thumb_fill_off;
+    return t.is_on() ? theme.toggle_thumb_fill_on : theme.toggle_thumb_fill_off;
 }
 
 Color thumb_stroke(const ToggleSwitch& t, const Theme& theme) {
@@ -61,10 +61,23 @@ Color thumb_stroke(const ToggleSwitch& t, const Theme& theme) {
 }  // namespace
 
 void ToggleSwitch::set_default_on(bool value) {
-    on = value;
+    on_ = value;
     pos.snap(value ? 1.0f : 0.0f);
     grow.snap(0.0f);
     hover.snap(0.0f);
+}
+
+void ToggleSwitch::set_on(bool value, double now, const Theme& theme) {
+    if (on_ == value) {
+        return;
+    }
+    on_ = value;
+    pos.retarget(on_ ? 1.0f : 0.0f, now, kSnapDuration, theme.easing_decelerate);
+    hover_suppressed = true;
+    hover.retarget(0.0f, now, kHoverDuration, theme.easing);
+    if (on_change) {
+        on_change(on_);
+    }
 }
 
 void ToggleSwitch::measure(float label_width, const Theme& theme, float s) {
@@ -131,17 +144,21 @@ void ToggleSwitch::update_release(double now, const Theme& theme) {
     pressed = false;
     const bool was_dragging = dragging;
     dragging = false;
+    const bool before = on_;
 
     if (was_dragging) {
-        on = pos.value(now, kSnapDuration, theme.easing_decelerate) > 0.5f;
+        on_ = pos.value(now, kSnapDuration, theme.easing_decelerate) > 0.5f;
     } else {
-        on = !on;
+        on_ = !on_;
     }
 
-    pos.retarget(on ? 1.0f : 0.0f, now, kSnapDuration, theme.easing_decelerate);
+    pos.retarget(on_ ? 1.0f : 0.0f, now, kSnapDuration, theme.easing_decelerate);
     grow.retarget(0.0f, now, kKnobDuration, theme.easing);
     hover_suppressed = true;
     hover.retarget(0.0f, now, kHoverDuration, theme.easing);
+    if (before != on_ && on_change) {
+        on_change(on_);
+    }
 }
 
 bool ToggleSwitch::animating(double now) const {
@@ -194,7 +211,7 @@ void ToggleSwitch::draw(const Context& ctx) const {
                               dim(track_stroke(*this, theme), opacity));
 
     const float stroke_w = theme.stroke_thickness * s;
-    const bool outlined = disabled || !on;
+    const bool outlined = disabled || !is_on();
     const float adjust = outlined ? stroke_w : 0.0f;
     const float diameter = (kKnobRest + (kKnobHover - kKnobRest) * hover_value) * s;
     const float knob_h = diameter - adjust;

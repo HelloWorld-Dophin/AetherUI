@@ -46,9 +46,14 @@ struct ProgressBar : Widget {
 private:
     /// 状态切换后高亮条的宽度倍率（1 → 0 → 1）。
     float switch_scale(double now) const;
+    /// 数据变化后播放一次「收拢到左端 → 展开到设定值」的宽度倍率（1 → 0 → 1）。
+    float reveal_scale(double now) const;
 
     float value_w_ = 0.0f;
     double switch_at_ = -1.0e9;
+    /// 已识别的 value（-1 表示还没开始）与本次收拢 → 展开的起点时刻。
+    mutable float reveal_value_ = -1.0f;
+    mutable double reveal_at_ = 0.0;
 };
 
 }  // namespace aether
