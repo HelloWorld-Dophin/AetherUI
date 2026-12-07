@@ -2,22 +2,28 @@
 
 **纯 CPU 光栅的 Fluent Design 桌面控件库（C++20）**：SDL3 只负责窗口与输入，FreeType 只负责字形栅格化，lunasvg 只负责把 SVG 变成路径，圆角、抗锯齿、软阴影、图标与文本合成都由自写光栅完成 —— 不依赖 GPU、Skia、wgpu，虚拟机与远程桌面里也能满帧绘制。
 
-- 演示程序：`aetherui.exe`（Windows）/ `aetherui`（deb），左侧 NavigationView + 九个页面
-- 平台：Windows（MSVC 2019 已验证）、Linux / X11（deepin 25 已验证）
+- 演示程序：`aetherui.exe`（Windows）/ `aetherui`（deb），左侧 NavigationView + 十四个页面
+- 平台：Windows x64 / ARM64（MSVC 2019 已验证）、Linux / X11 / Wayland（deepin 25 已验证，amd64 与 arm64 均有 deb）
 - 协议：MIT
 
 ## 特性
 
-- **控件**：Button、TextBox、Dropdown、ToggleSwitch、Slider、NavigationView、ScrollBar / ScrollView、TitleBar、Label / PageHeader、Card、IconTile
+- **控件**：Button、TextBox、NumberBox、Dropdown、ToggleSwitch、CheckBox、RadioButton、Slider、ProgressBar、Canvas、ColorButton、NavigationView、ScrollBar / ScrollView、TitleBar、Label / PageHeader、Card、IconTile
+- **布局接口**：`HStack` / `VStack`（含权重分配）、`FlowLayout`（按宽度自适应列数）、`Grid`、`Dock` 停靠、`split_x / split_y` 两栏切分、`align_in / padding / constrain`、`Box` 尺寸策略（Fixed / Fill / WrapContent + min/max + margin）、响应式断点 `breakpoint_for`
 - **控件自洽**：命中测试、事件分发、焦点轮转（`FocusManager`）、面板互斥（`DropdownGroup`）、主题切换（`ThemeManager`）、滚动与裁剪都在 `ui/` 层完成，演示窗口只负责组合与转发
 - **主题**：亮 / 暗两套 Fluent Token（颜色、圆角、阴影、动效、排版），控件内不硬编码样式
 - **输入框**：鼠标拖选、双击全选、Shift 扩选、按词跳转与删除、`Ctrl+A/C/X/V/Z/Y` 撤销重做、水平滚动裁剪、IME 候选窗跟随光标
 - **滑块**：WinUI 3 观感（中性轨道 + 强调色已选段、圆形手柄 = 外环 + 强调色内点 + 细阴影），点击轨道跳转、拖拽逐格步进、方向键 / Home / End 调节、悬停放大与按下回缩
+- **复选框 / 单选**：CheckBox 为 WinUI 3 尺寸（方框 20 / 圆角 4 / 线宽 1），勾选时填充强调色并对勾淡入，支持未选 / 勾选 / 不确定三态；RadioButton 选中为强调色粗环、环由小放大，悬停有很浅的灰底衬，组内互斥由调用方维护
+- **加载条**：ProgressBar 背景是 2px 细线、高亮条 4px，确定型 / 不确定型 / 百分比，暂停与错误态只换高亮色并从左端收拢再展开
+- **数字框**：NumberBox 只接受数字、范围钳制、步进按钮与 ↑↓ 键、整数 / 小数模式、基准值与默认值
+- **画板**：Canvas 只提供画布与「绘制 / 颜色 / 粗细 / 橡皮」接口（橡皮为真擦除，2× 超采样离屏层），工具栏全部由 Button / ToggleSwitch / Slider / ColorButton 拼装
 - **标签**：字号 / 行高 / 字重 / 合成斜体 / 颜色角色 / 自动换行，字体来源可选内置字重、外部字体文件或编进 exe 的资源
 - **图标**：126 个 Fluent 图标，`gen_icons.js` 把 SVG 源码内联进 `icon_svg_data.cpp`，运行期由 lunasvg 解析成路径、再交给自写光栅缓存 alpha 位图
 - **窗口**：标题与图标一次传给 `App`，图标支持品牌图标（`"AETHERUI"`）、内置图标名或 SVG 文件，同时用于自绘标题栏和任务栏 / Alt-Tab 图标；Windows exe 自带 `.ico` 资源，不依赖外部文件
 - **字体**：内置更纱黑体 / Noto Symbols / Noto Emoji，中英混排断行，中文标点不落行首
-- **分发**：Windows 单文件 exe（字体以 RCDATA 编入，双击即用）、Linux deb（含桌面图标与多尺寸 PNG）
+- **分发**：Windows 单文件 exe（字体以 RCDATA 编入，双击即用，amd64 与 arm64）、Linux deb（含桌面图标与多尺寸 PNG，X11 / Wayland × amd64 / arm64）
+- **更新日志在线化**：仓库根目录 [changelog.json](changelog.json) 存全部版本的日期与内容，应用启动时后台经 Gitee 拉取（不阻塞首帧），关于页「检查更新」比对 `latest` 与当前版本
 - **交互**：四态（Normal / PointerOver / Pressed / Disabled）、过渡动画、下拉面板三种摆放、开关拖拽吸附、无边框自绘标题栏
 
 ## 依赖
@@ -42,9 +48,10 @@
 |---|---|---|---|
 | 像素表面 | [surface.h](cpp/src/gfx/surface.h) | 30 | 预乘 `0xAARRGGBB` 缓冲、直接映射窗口表面、裁剪矩形 |
 | 光栅内核 | [raster.cpp](cpp/src/gfx/raster.cpp) | 274 | 扫描线 + 非零环绕、纵向 8 子扫描线、横向解析面积抗锯齿；路径（线 / 二次与三次贝塞尔 / 矩形 / 圆角 / 圆）；盒式模糊近似高斯 |
-| 绘制层 | [painter.cpp](cpp/src/gfx/painter.cpp) | 208 | 矩形 / 圆角 / 圆填充、贴边描边、直线、径向色晕、软阴影、蒙版填充、字形叠加、裁剪栈 |
+| 绘制层 | [painter.cpp](cpp/src/gfx/painter.cpp) | 268 | 矩形 / 圆角 / 圆填充、贴边描边、直线、径向色晕、软阴影（模糊蒙版按几何缓存）、蒙版填充、字形叠加、裁剪栈；预乘合成为 8 位整数运算（每帧几十万像素，比浮点快 20%~50%） |
 | 平台层 | [window.cpp](cpp/src/platform/window.cpp) + [distro.cpp](cpp/src/platform/distro.cpp) + [embedded.cpp](cpp/src/platform/embedded.cpp) + [paths.cpp](cpp/src/platform/paths.cpp) + [clipboard.cpp](cpp/src/platform/clipboard.cpp) | 811 + 241 + 47 + 42 + 18 | 无边框窗口、自绘标题栏拖动与八向拉伸、DPI 缩放、最大化 / 最小化、原生窗口图标（隐藏创建、图标就绪后再显示）、IME 候选窗锚点、系统深浅查询与主题变更事件、发行版探测与系统版本号、exe 内嵌资源查找、assets 查找、剪贴板、事件（含修饰键与组字） |
-| 文本 | [font.cpp](cpp/src/text/font.cpp) | 361 | 1024² 字形图集、7 族 / 字重回退栈、内存字体与合成斜体、中英混排断行、避头尾标点、测量与排版 |
+| 文本 | [font.cpp](cpp/src/text/font.cpp) | 446 | 1024² 字形图集、7 族 / 字重回退栈、内存字体与合成斜体、中英混排断行、避头尾标点、测量与排版；排版与单行宽度带缓存，静态文案每帧直接复用 |
+| 布局 | [layout.h](cpp/src/ui/layout.h) | 375 | `HStack` / `VStack`（主轴权重 + 交叉轴对齐）、`FlowLayout` 自适应列数、`Grid`、`Dock` 四边停靠、`split_x / split_y`、`align_in / padding / constrain`、`Box` 尺寸策略、响应式断点 |
 | 图标 | [icons.cpp](cpp/src/ui/icons.cpp) + [icon_svg_data.cpp](cpp/src/ui/icon_svg_data.cpp) | 104 + 518 | SVG 源码表 → lunasvg 解析 → 自写光栅转 alpha 位图缓存 → 着色叠加 |
 | 应用图标 | [app_icon.cpp](cpp/src/ui/app_icon.cpp) | 206 | 图标来源统一为「品牌图标 / 内置图标名 / SVG 文件」：渐变圆角方块 + 星芒自绘，外部 SVG 走 lunasvg；既能画标题栏 logo，也能栅格化成任务栏图标 |
 | 主题 | [theme.cpp](cpp/src/ui/theme.cpp) + [theme_manager.cpp](cpp/src/ui/theme_manager.cpp) | 166 + 30 | 亮 / 暗两套 Fluent Token（颜色、圆角、阴影、动效、排版、Mica 色）、三次贝塞尔缓动；跟随系统 / 显式浅深由 ThemeManager 统一决策 |
@@ -52,25 +59,46 @@
 | Label / PageHeader | [label.cpp](cpp/src/ui/label.cpp) | 107 | 字号 / 行高 / 字重 / 合成斜体 / 颜色角色 / 对齐 / 自动换行；字体可取内置字重、外部字体文件或编进 exe 的资源，标题 + 说明组合 |
 | Card / IconTile | [card.cpp](cpp/src/ui/card.cpp) + [icon_tile.cpp](cpp/src/ui/icon_tile.cpp) | 11 + 41 | 圆角卡片底盘；图标 + 名称 + 右下角动作按钮的图标卡片（自带命中） |
 | Button | [button.cpp](cpp/src/ui/button.cpp) | 128 | Primary / Standard × 图标 / 文字 / 禁用、四态、自处理悬停 / 按下 / 点击回调 |
-| ToggleSwitch | [toggle_switch.cpp](cpp/src/ui/toggle_switch.cpp) | 199 | 滑动动画、按压拉伸、拖拽吸附、禁用 |
+| ToggleSwitch | [toggle_switch.cpp](cpp/src/ui/toggle_switch.cpp) | 245 | 滑动动画、按压拉伸、拖拽吸附、禁用；对外只暴露开 / 关与 `set_on / is_on`（颜色与滑块位置由控件内部统一） |
+| CheckBox | [check_box.cpp](cpp/src/ui/check_box.cpp) | 227 | WinUI 3 尺寸（方框 20 / 圆角 4 / 线宽 1），未选 / 勾选 / 不确定三态，勾选填充强调色 + 对勾放大淡入，悬停 / 按下浅灰底衬，键盘焦点框 |
+| RadioButton | [radio_button.cpp](cpp/src/ui/radio_button.cpp) | 205 | 选中强调色粗环（环厚 4）、未选中细环（1），选中环由小放大，悬停 / 按下内孔按滑块圆点的 6 → 7 → 5 补间，组内互斥由调用方维护 |
+| ProgressBar | [progress_bar.cpp](cpp/src/ui/progress_bar.cpp) | 176 | 轨道细线 2 / 高亮条 4、确定型 / 不确定型（单段连续流动）/ 百分比；暂停与错误态换警示色并「收拢 → 展开」，数值变化播一次收拢展开 |
+| NumberBox | [number_box.cpp](cpp/src/ui/number_box.cpp) | 378 | 只接受数字、范围钳制、步进按钮与 ↑↓ 键、整数 / 小数模式、基准值与默认值、输入中显示清除按钮 |
+| Canvas | [canvas.cpp](cpp/src/ui/canvas.cpp) | 284 | 2× 超采样离屏层 + 预乘合成，绘制 / 颜色 / 粗细 / 橡皮（真擦除）/ 撤销接口，尺寸变化才重建图层 |
+| ColorButton | [color_button.cpp](cpp/src/ui/color_button.cpp) | 112 | 圆形 / 圆角矩形 / 直角矩形三种外观的色块按钮，选中描边与悬停放大 |
 | Slider | [slider.cpp](cpp/src/ui/slider.cpp) | 236 | WinUI 观感轨道与手柄、悬停放大 / 按下回缩的圆点补间、点击跳转、拖拽逐格步进、方向键 / Home / End、键盘焦点框 |
-| TextBox | [text_box.cpp](cpp/src/ui/text_box.cpp) | 661 | 光标闪烁、鼠标拖选、双击全选、Shift 扩选、按词跳转删除、快捷键与剪贴板清洗、撤销重做、水平滚动裁剪、IME 组字与候选窗锚点、数字过滤、清除按钮、占位符 |
+| TextBox | [text_box.cpp](cpp/src/ui/text_box.cpp) | 722 | 光标闪烁、鼠标拖选、双击全选、Shift 扩选、按词跳转删除、快捷键与剪贴板清洗、撤销重做、水平滚动裁剪、IME 组字与候选窗锚点、数字过滤、清除按钮、占位符 |
 | Dropdown | [dropdown.cpp](cpp/src/ui/dropdown.cpp) | 287 | 展开动画、上方 / 居中 / 下方三种摆放、带图标 / 禁用菜单项、选中回调、行级命中、`DropdownGroup` 互斥展开与点外收起 |
-| NavigationView | [navigation.cpp](cpp/src/ui/navigation.cpp) | 290 | 汉堡折叠 56↔240、指示条冲刺 + 拉伸动画、悬停 / 选中态、页脚项、条目点击回调 |
-| ScrollBar / ScrollView | [scroll_bar.cpp](cpp/src/ui/scroll_bar.cpp) + [scroll_view.cpp](cpp/src/ui/scroll_view.cpp) | 117 + 49 | 12px 占位 / 6px 可视厚度、悬浮渐显、拖动与滚轮；视口裁剪 + 内容高度 + 滚动条联动的可滚动区域 |
+| NavigationView | [navigation.cpp](cpp/src/ui/navigation.cpp) | 390 | 汉堡折叠 56↔240、指示条冲刺 + 拉伸动画、悬停 / 选中态、页脚项固定贴底、主列表独立滚动（滚动条可开关、可设为滚动时才显示）、条目点击回调 |
+| ScrollBar / ScrollView | [scroll_bar.cpp](cpp/src/ui/scroll_bar.cpp) + [scroll_view.cpp](cpp/src/ui/scroll_view.cpp) | 169 + 60 | 12px 占位 / 6px 可视厚度、悬浮渐显、可选的「滚动时才显示」（停下 1 秒后 0.25 秒淡出）、拖动与滚轮；视口裁剪 + 内容高度 + 滚动条联动的可滚动区域 |
 | TitleBar | [title_bar.cpp](cpp/src/ui/title_bar.cpp) | 151 | 可配置应用图标 + 标题、最小化 / 最大化 / 还原 / 关闭四键、悬停底色、关闭红、双击最大化、原生拖动，窗口操作经 `WidgetHost` 下发 |
-| Gallery | [gallery.cpp](cpp/src/app/gallery.cpp) | 1010 | 九个页面（主页 / 输入框 / 按钮 / 下拉框 / 开关 / 滑块 / 字体 / 图标 / 关于）+ 主题下拉切换；图标页带名称搜索（复用 TextBox，右侧内嵌放大镜，实时过滤）；字体页带 Label 演示；关于页含系统版本与更新日志；只做组合、摆放与事件转发 |
-| App | [app.cpp](cpp/src/app/app.cpp) + [app.h](cpp/src/app/app.h) | 85 + 39 | 窗口持有、标题与图标唯一来源、主循环、动画时钟、事件轮询、60fps 帧节流、无表面时让出 CPU，界面只挂事件 / 绘制回调 |
-| 入口 | [main.cpp](cpp/src/app/main.cpp) | 164 | 标题与图标常量、字体发现（优先 exe 内嵌资源）、挂载 App 回调、`--shot` 离屏截图（可指定明暗与页面） |
+| Gallery | [gallery.cpp](cpp/src/app/gallery.cpp) | 1621 | 十四个页面（主页 / 输入框 / 数字框 / 按钮 / 下拉框 / 开关 / 复选 / 单选 / 滑块 / 加载条 / 画板 / 字体 / 图标 / 关于）+ 主题下拉切换；图标页带名称搜索与流式网格（列数随宽度、视口铺满窗口）；画板页工具栏由现有控件拼装；关于页含系统版本、在线更新日志与「检查更新」；只做组合、摆放与事件转发 |
+| 更新日志 | [changelog.cpp](cpp/src/app/changelog.cpp) + [http.cpp](cpp/src/platform/http.cpp) | 579 + 210 | `changelog.json`（`format` / `latest` / `entries`）极简 JSON 解析、base64 解码、语义化版本比较（支持 `-fix` 这类后缀）；后台线程经 Gitee 文件接口拉取，Windows 走 WinHTTP、Linux 运行时 `dlopen("libcurl.so.4")`（deb 不带 libcurl 依赖），失败回退内置条目 |
+| App | [app.cpp](cpp/src/app/app.cpp) + [app.h](cpp/src/app/app.h) | 103 + 39 | 窗口持有、标题与图标唯一来源、主循环、动画时钟、事件轮询、60fps 帧节流、无表面时让出 CPU，界面只挂事件 / 绘制回调 |
+| 入口 | [main.cpp](cpp/src/app/main.cpp) | 197 | 标题与图标常量、字体发现（优先 exe 内嵌资源）、挂载 App 回调、`--shot` 离屏截图（可指定明暗与页面） |
 
-合计约 8.6k 行（含头文件），其中 518 行是自动生成的图标 SVG 数据，手写约 8.0k 行。
+合计约 14.1k 行（含头文件），其中 518 行是自动生成的图标 SVG 数据，手写约 13.6k 行。
+
+## 性能
+
+| 手段 | 说明 |
+|---|---|
+| 整数预乘合成 | `blend()` 全程 8 位整数（cov 与 inv 量化到 1/256），省掉每像素 8 次浮点除法 |
+| 文本缓存 | `TextRenderer::layout()` / `measure()` 按「文本 + 字体 + 字号 + 行高 + 换行宽 + 对齐 + 斜体」缓存；Label 每帧 layout + draw 各排一次版，现在都命中 |
+| 阴影缓存 | `draw_shadow()` 的模糊蒙版按「区域 + 矩形 + 圆角 + sigma + 偏移」跨帧复用，键里含裁剪后的区域所以安全 |
+| 图标缓存 | SVG 按（图标, 尺寸）缓存 alpha 位图，着色在叠加时完成 |
+| 画板图层 | 2× 超采样层只在尺寸变化时重建，脏标记驱动降采样，平时每帧只做一次全画布 blit |
+
+单帧渲染耗时（1120×720、Release、离线连绘 120 帧取平均）：主页 1.7ms、关于 2.2ms、输入框 2.3ms、字体 3.4ms、图标 5.1ms、画板 4.6ms。
 
 ## 尚未实现
 
 | 类别 | 缺失项 |
 |---|---|
-| 控件 | ProgressBar、Flyout、ToolTip、ContentDialog、Menu、TabView、InfoBar、ListView |
+| 控件 | Flyout、ToolTip、ContentDialog、Menu / ContextMenu、TabView、InfoBar / SnackBar、ListView、TreeView、Expander、SplitView、DatePicker |
+| 布局 | 网格行列跨度（GridSpan）、绝对定位容器 |
 | 文本 | 多行编辑、富文本、HarfBuzz 复杂整形（阿拉伯文 / 印度文）、右键菜单 |
+| 空闲省电 | 主循环在「无输入且无动画」时跳过重绘（需要界面层上报动画状态） |
 | 窗口 | 真实 Mica / Acrylic 模糊、多显示器 DPI 热变更 |
 | 输入 | 悬停光标形状（I 型 / 手型）、触摸与笔、拖放文件 |
 
@@ -134,18 +162,29 @@ Windows 上这份产物约 3.8 MB，字体从 `assets/fonts/` 读取，`.exe` �
 .\aetherui.exe --shot out.ppm light icons
 ```
 
-参数：`--shot <文件> [light|dark] [home|textbox|button|dropdown|toggle|slider|fonts|icons|about]`，
+参数：`--shot <文件> [light|dark] [home|textbox|number|button|dropdown|toggle|check|radio|slider|progress|canvas|fonts|icons|about]`，
 可选第 6 个参数强制展开某个面板（`theme` / `d0`~`d3` / `p0`~`p2` / `collapse`）。
 
-### 打包 deb（Linux）
+### 打包与分发
 
-网页上就能出包：仓库 **Actions → build-packages → Run workflow**，版本号只填基础版本
-（默认预填 `0.1.0`），实际包版本会自动拼成 `<版本>+<短 SHA>`；跑完在 Artifacts 里下载
-`aetherui-deb`，推 `v*` tag 时同一个工作流会把 deb 挂到对应 Release。
+网页上出全部产物：仓库 **Actions → build → Run workflow**，填版本号（默认 `0.1.6`），
+勾上 `publish` 会先把同名 Release / tag 删掉再重建。跑完得到五份产物：
 
-工作流内容见 [deb.yml](.github/workflows/deb.yml)：装构建依赖 → 拉取 SDL3 3.2.0 与 FreeType 2.13.3
+| 产物 | 说明 |
+|---|---|
+| `AetherUI-DEMO-Windows_{ver}_amd64.exe` | Windows x64 单文件 exe（字体与图标已编入） |
+| `AetherUI-DEMO-Windows_{ver}_arm64.exe` | Windows ARM64 单文件 exe |
+| `AetherUI-DEMO-X11_{ver}_amd64.deb` / `_arm64.deb` | X11 版 deb |
+| `AetherUI-DEMO-Wayland_{ver}_amd64.deb` / `_arm64.deb` | Wayland 版 deb（deepin 25 / treeland 原生上屏） |
+
+工作流见 [build.yml](.github/workflows/build.yml)：Windows 与 Linux 都是 matrix（x64 / amd64 与
+ARM64 / arm64），arm64 deb 跑在 `ubuntu-24.04-arm` 原生 ARM 运行器上（交叉编译时 `dpkg-shlibdeps`
+推不出依赖，所以不用交叉）；每个 Linux 任务装构建依赖 → 拉取 SDL3 3.2.0 与 FreeType 2.13.3
 （`cpp/third_party` 不入库，lunasvg 随仓库带）→ 编译 → 冒烟测试（`SDL_VIDEODRIVER=offscreen`
 离屏渲染一帧）→ 打包。
+
+Linux 上 `libcurl` 只在运行期用 `dlopen("libcurl.so.4")` 加载系统自带的那个，
+所以 deb 的依赖只有 `libc6 / libstdc++6 / libgcc-s1`（deepin 25 上不会报 `libcurl4t64` 缺失）。
 
 本机（Ubuntu）也可以直接跑同一个脚本：
 
@@ -184,17 +223,17 @@ aetherui/
 │  ├─ fonts/                 # 字体（更纱黑体 / Noto Symbols / Noto Emoji）
 │  └─ icons/                 # Fluent SVG 图标（126 个）
 ├─ packaging/                # aetherui.svg（品牌图）+ aetherui.ico（exe 图标）+ deb 脚本与 .desktop
-├─ .github/workflows/        # build-packages（网页 Run workflow 出 deb，tag 时挂 Release）
+├─ .github/workflows/        # build（Windows x64/ARM64 单文件 exe + X11/Wayland amd64/arm64 deb，tag 或勾 publish 时挂 Release）
 └─ cpp/
    ├─ CMakeLists.txt
    ├─ third_party/           # SDL3 / FreeType（不入库） + lunasvg（已入库）
    ├─ tools/gen_icons.js     # SVG → src/ui/icon_svg_data.cpp
    └─ src/
-      ├─ app/                # app.cpp 主循环与帧节流、main.cpp 入口、gallery.cpp 九个演示页（只做组合与事件转发）
+      ├─ app/                # app.cpp 主循环与帧节流、main.cpp 入口、gallery.cpp 十四个演示页（只做组合与事件转发）、changelog.cpp 在线更新日志
       ├─ gfx/                # surface / raster（扫描线光栅）/ painter
-      ├─ platform/           # SDL3 窗口、输入法锚点、边框拖动与拉伸、系统深浅 / 发行版 / 系统版本、内嵌资源、assets 查找、剪贴板
-      ├─ text/               # FreeType 字形图集与断行
-      └─ ui/                 # 输入契约 + 主题 + 各控件 + 图标
+      ├─ platform/           # SDL3 窗口、输入法锚点、边框拖动与拉伸、系统深浅 / 发行版 / 系统版本、内嵌资源、assets 查找、剪贴板、http（WinHTTP / libcurl）
+      ├─ text/               # FreeType 字形图集、断行与排版缓存
+      └─ ui/                 # 输入契约 + 主题 + 布局 + 各控件 + 图标
 ```
 
 ## 主题与 Token
@@ -205,7 +244,9 @@ aetherui/
 - 发行版在窗口创建时探测一次并写入缓存（Windows `%LOCALAPPDATA%\AetherUI\platform.cache`、Linux `$XDG_CACHE_HOME/aetherui/platform.cache`），当前只需区分 deepin，由 `Window::distro()` 提供给上层取 DDE 主题色。
 - 手动选择「浅色 / 深色」后进入显式模式，系统主题变化不再覆盖。
 - 输入框聚焦、悬停、按下等状态全部从 Token 取值，样式改动只需改一处。
-- 关于页会显示系统版本（`distro::system_version()`：Windows 走 `RtlGetVersion` 取真实内核版本，Linux 读 `/etc/os-release` 的 `PRETTY_NAME`）与内置更新日志。
+- 悬停底衬统一用 `subtle_fill_secondary`（深色 5.9% 白 / 浅色 3.5% 黑）并按补间值乘 alpha，所以「很浅的灰」在两个主题下都不糊。
+- 加载条状态色（暂停 / 错误）由控件内部按明暗取：暂停 `#9D5D00` / `#FCE100`，错误 `#C42B1C` / `#FF99A4`，只作用在高亮条上。
+- 关于页会显示系统版本（`distro::system_version()`：Windows 走 `RtlGetVersion` 取真实内核版本，Linux 读 `/etc/os-release` 的 `PRETTY_NAME`）、在线更新日志与「检查更新」按钮（提示「发现新版本 x.y.z（当前 …）」/「已是最新版本」/「检查失败，请检查网络」）。
 
 ## 图标
 
