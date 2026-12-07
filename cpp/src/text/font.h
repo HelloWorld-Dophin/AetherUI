@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -109,6 +110,58 @@ private:
         }
     };
 
+    /// 排版缓存键：界面每帧都会重排同一批文字，命中后直接复用整段排版结果。
+    struct LayoutKey {
+        std::string text;
+        int face = 0;
+        float size = 0.0f;
+        float line_height = 0.0f;
+        float max_width = 0.0f;
+        int align = 0;
+        bool italic = false;
+        bool force_face = false;
+
+        bool operator==(const LayoutKey& other) const {
+            return face == other.face && size == other.size && line_height == other.line_height &&
+                   max_width == other.max_width && align == other.align && italic == other.italic &&
+                   force_face == other.force_face && text == other.text;
+        }
+    };
+
+    struct LayoutKeyHash {
+        size_t operator()(const LayoutKey& key) const {
+            size_t h = std::hash<std::string>{}(key.text);
+            h ^= static_cast<size_t>(key.face) * 0x9E3779B97F4A7C15ull;
+            h ^= static_cast<size_t>(key.align) * 0xC2B2AE3D27D4EB4Full;
+            h ^= static_cast<size_t>(key.italic) * 0x165667B19E3779F9ull;
+            h ^= static_cast<size_t>(key.force_face) * 0x27D4EB2F165667C5ull;
+            h ^= static_cast<size_t>(key.size * 64.0f) * 0x9E3779B97F4A7C15ull;
+            h ^= static_cast<size_t>(key.line_height * 64.0f) * 0xC2B2AE3D27D4EB4Full;
+            h ^= static_cast<size_t>(key.max_width * 16.0f) * 0x165667B19E3779F9ull;
+            return h ^ (h >> 29);
+        }
+    };
+
+    /// 单行宽度缓存的键。
+    struct MeasureKey {
+        std::string text;
+        int face = 0;
+        float size = 0.0f;
+
+        bool operator==(const MeasureKey& other) const {
+            return face == other.face && size == other.size && text == other.text;
+        }
+    };
+
+    struct MeasureKeyHash {
+        size_t operator()(const MeasureKey& key) const {
+            size_t h = std::hash<std::string>{}(key.text);
+            h ^= static_cast<size_t>(key.face) * 0x9E3779B97F4A7C15ull;
+            h ^= static_cast<size_t>(key.size * 64.0f) * 0xC2B2AE3D27D4EB4Full;
+            return h ^ (h >> 29);
+        }
+    };
+
     const Glyph& glyph(int face, float size, uint32_t cp);
     int pick_face(uint32_t cp) const;
     /// 优先用请求的字体；该字体没有这个字符时才按字体栈回退。
@@ -123,6 +176,9 @@ private:
     int shelf_y_ = 1;
     int shelf_h_ = 0;
     std::unordered_map<GlyphKey, Glyph, GlyphKeyHash> cache_;
+    /// 排版 / 测量缓存：静态文案每帧复用，避免重复断行与字形查表。
+    std::unordered_map<LayoutKey, TextLayout, LayoutKeyHash> layout_cache_;
+    std::unordered_map<MeasureKey, float, MeasureKeyHash> measure_cache_;
     Glyph missing_;
 };
 

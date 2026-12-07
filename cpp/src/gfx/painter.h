@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <unordered_map>
 
 #include "gfx/geometry.h"
 #include "gfx/raster.h"
@@ -50,6 +51,50 @@ public:
     void blit_premultiplied(int x, int y, const uint32_t* src, int w, int h, int stride);
 
 private:
+    /// 阴影蒙版缓存的键：几何量化到 1/4 或 1/16 像素，避免浮点抖动导致缓存失效。
+    struct ShadowKey {
+        int region_x = 0;
+        int region_y = 0;
+        int region_w = 0;
+        int region_h = 0;
+        int rect_x = 0;
+        int rect_y = 0;
+        int rect_w = 0;
+        int rect_h = 0;
+        int radius_q = 0;
+        int sigma_q = 0;
+        int dx_q = 0;
+        int dy_q = 0;
+
+        bool operator==(const ShadowKey& other) const {
+            return region_x == other.region_x && region_y == other.region_y &&
+                   region_w == other.region_w && region_h == other.region_h &&
+                   rect_x == other.rect_x && rect_y == other.rect_y &&
+                   rect_w == other.rect_w && rect_h == other.rect_h &&
+                   radius_q == other.radius_q && sigma_q == other.sigma_q && dx_q == other.dx_q &&
+                   dy_q == other.dy_q;
+        }
+    };
+
+    struct ShadowKeyHash {
+        size_t operator()(const ShadowKey& key) const {
+            size_t h = static_cast<size_t>(key.region_x) * 0x9E3779B97F4A7C15ull;
+            const int values[] = {key.region_y, key.region_w,     key.region_h, key.rect_x,
+                                  key.rect_y,   key.rect_w,       key.rect_h,   key.radius_q,
+                                  key.sigma_q,  key.dx_q,         key.dy_q};
+            for (int value : values) {
+                h = (h ^ static_cast<size_t>(value)) * 0xC2B2AE3D27D4EB4Full;
+                h ^= h >> 29;
+            }
+            return h;
+        }
+    };
+
+    /// 阴影缓存上限：静态页里阴影数量有限，超出直接清空。
+    static constexpr size_t kShadowCacheLimit = 32;
+    /// 缓存跨帧复用（Painter 每帧新建），键里已含裁剪后的区域，命中即安全。
+    static std::unordered_map<ShadowKey, Mask, ShadowKeyHash> shadow_cache_;
+
     Surface& target_;
     Recti clip_;
     Path path_;

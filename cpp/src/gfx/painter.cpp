@@ -17,25 +17,29 @@ inline void blend(uint32_t& dst, uint32_t src, float cov) {
         return;
     }
 
-    // 统一在 0..1 归一化域里做预乘合成，避免 0..255 与 0..1 混用导致偏暗。
-    const float sa = (static_cast<float>(sa8) / 255.0f) * cov;
-    const float sr = (static_cast<float>((src >> 16) & 0xFF) / 255.0f) * cov;
-    const float sg = (static_cast<float>((src >> 8) & 0xFF) / 255.0f) * cov;
-    const float sb = (static_cast<float>(src & 0xFF) / 255.0f) * cov;
-
-    const float inv = 1.0f - sa;
-    const float dr = static_cast<float>((dst >> 16) & 0xFF) / 255.0f;
-    const float dg = static_cast<float>((dst >> 8) & 0xFF) / 255.0f;
-    const float db = static_cast<float>(dst & 0xFF) / 255.0f;
-    const float da = static_cast<float>((dst >> 24) & 0xFF) / 255.0f;
-
-    dst = (to_unorm8(sa + da * inv) << 24) | (to_unorm8(sr + dr * inv) << 16) |
-          (to_unorm8(sg + dg * inv) << 8) | to_unorm8(sb + db * inv);
+    // 预乘合成，全程 8 位整数（每帧要跑几十万像素，浮点除法太贵）。
+    // cov 量化到 0..256，inv = 256 - alpha * cov，两边同乘 256 后右移。
+    const uint32_t c = static_cast<uint32_t>(cov * 256.0f);
+    if (c == 0) {
+        return;
+    }
+    const uint32_t inv = 256u - ((sa8 * c) >> 8);
+    const auto mix = [c, inv](uint32_t s8, uint32_t d8) {
+        const uint32_t value = (s8 * c + d8 * inv) >> 8;
+        return value > 255u ? 255u : value;
+    };
+    const uint32_t a = mix((src >> 24) & 0xFF, (dst >> 24) & 0xFF);
+    const uint32_t r = mix((src >> 16) & 0xFF, (dst >> 16) & 0xFF);
+    const uint32_t g = mix((src >> 8) & 0xFF, (dst >> 8) & 0xFF);
+    const uint32_t b = mix(src & 0xFF, dst & 0xFF);
+    dst = (a << 24) | (r << 16) | (g << 8) | b;
 }
 
 }  // namespace
 
 Painter::Painter(Surface& target) : target_(target), clip_(target.bounds()) {}
+
+std::unordered_map<Painter::ShadowKey, Mask, Painter::ShadowKeyHash> Painter::shadow_cache_;
 
 void Painter::set_clip(Recti clip) { clip_ = intersect(clip, target_.bounds()); }
 
@@ -156,6 +160,15 @@ void Painter::draw_shadow(Rect r, float radius, Color c, float sigma, float dx, 
         return;
     }
 
+    // 静态界面上阴影几何每帧都一样：模糊结果按几何缓存，命中后只做一次着色。
+    const ShadowKey key{region.x,      region.y,      region.w,     region.h,
+                        shifted.x,     shifted.y,     shifted.w,    shifted.h,
+                        radius * 4.0f, sigma * 16.0f, dx * 16.0f,  dy * 16.0f};
+    if (const auto hit = shadow_cache_.find(key); hit != shadow_cache_.end()) {
+        fill_mask(hit->second, c);
+        return;
+    }
+
     path_.clear();
     path_.add_round_rect(shifted, radius);
     if (!rasterizer_.rasterize(path_, region, mask_)) {
@@ -163,6 +176,10 @@ void Painter::draw_shadow(Rect r, float radius, Color c, float sigma, float dx, 
     }
     blur_mask(mask_, sigma);
     fill_mask(mask_, c);
+    if (shadow_cache_.size() >= kShadowCacheLimit) {
+        shadow_cache_.clear();
+    }
+    shadow_cache_.emplace(key, mask_);
 }
 
 void Painter::fill_mask(const Mask& mask, Color c) {

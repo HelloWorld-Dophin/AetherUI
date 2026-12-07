@@ -1,14 +1,15 @@
-name: build
+﻿name: build
 
-# 主用方式：Actions → build → Run workflow，填版本号，出三份产物（artifact 下载，不发 Release）。
+# 主用方式：Actions → build → Run workflow，填版本号，出五份产物（artifact 下载，不发 Release）：
+#   Windows amd64 / ARM64 单文件 exe，X11 / Wayland 的 amd64 与 arm64 deb。
 # 打 v* tag 时同样跑，并把产物挂到对应 Release。
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（如 0.1.4），直接作为包版本，不再追加提交 SHA"
+        description: "版本号（如 0.1.6），直接作为包版本，不再追加提交 SHA"
         required: false
-        default: "0.1.4"
+        default: "0.1.6"
         type: string
       publish:
         description: "同时创建 v<版本号> tag 并发布 Release"
@@ -27,7 +28,15 @@ env:
 
 jobs:
   windows:
-    name: Windows（单文件 exe）
+    name: Windows ${{ matrix.arch_name }}（单文件 exe）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            arch_name: amd64
+          - arch: ARM64
+            arch_name: arm64
     runs-on: windows-latest
     steps:
       - name: 检出代码
@@ -38,7 +47,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cpp/third_party
-          key: third_party-win-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+          key: third_party-win-${{ matrix.arch }}-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
 
       - name: 获取 SDL3 与 FreeType（third_party 不入库）
         if: steps.third-party.outputs.cache-hit != 'true'
@@ -65,34 +74,60 @@ jobs:
             V="${{ github.ref_name }}"
             V="${V#v}"
           fi
-          echo "version=${V:-0.1.4}" >> "$GITHUB_OUTPUT"
+          echo "version=${V:-0.1.6}" >> "$GITHUB_OUTPUT"
 
       - name: 编译（字体与图标编进 exe）
         run: |
-          cmake -S cpp -B build-win -A x64 -DAETHERUI_BUNDLE_ASSETS=ON
+          cmake -S cpp -B build-win -A ${{ matrix.arch }} -DAETHERUI_BUNDLE_ASSETS=ON
           cmake --build build-win --config Release
 
       - name: 整理产物
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "AetherUI-DEMO-Windows_${{ steps.ver.outputs.version }}_amd64.exe"
+          $name = "AetherUI-DEMO-Windows_${{ steps.ver.outputs.version }}_${{ matrix.arch_name }}.exe"
           Copy-Item build-win/Release/aetherui.exe "dist/$name"
 
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AetherUI-DEMO-Windows
+          name: AetherUI-DEMO-Windows-${{ matrix.arch_name }}
           path: dist/*.exe
           if-no-files-found: error
 
-  linux-x11:
-    name: Linux X11（deb）
-    runs-on: ubuntu-24.04
+  linux:
+    name: Linux ${{ matrix.label }} ${{ matrix.arch }}（deb）
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # amd64：ubuntu-24.04 自带工具链
+          - runner: ubuntu-24.04
+            arch: amd64
+            pkg: aetherui
+            label: X11
+            wayland: "OFF"
+          - runner: ubuntu-24.04
+            arch: amd64
+            pkg: aetherui-wayland
+            label: Wayland
+            wayland: "ON"
+          # arm64：原生 arm 运行器，避免交叉编译时 dpkg-shlibdeps 推不出依赖
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            pkg: aetherui
+            label: X11
+            wayland: "OFF"
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            pkg: aetherui-wayland
+            label: Wayland
+            wayland: "ON"
+    runs-on: ${{ matrix.runner }}
     env:
-      AETHERUI_PKG_NAME: aetherui
-      AETHERUI_PKG_LABEL: AetherUI-DEMO-X11
-      AETHERUI_WAYLAND: "OFF"
+      AETHERUI_PKG_NAME: ${{ matrix.pkg }}
+      AETHERUI_PKG_LABEL: AetherUI-DEMO-${{ matrix.label }}
+      AETHERUI_WAYLAND: ${{ matrix.wayland }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -100,18 +135,27 @@ jobs:
       - name: 安装系统依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
-            libcurl4-openssl-dev \
-            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
-            libxfixes-dev libxss-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+          if [ "${AETHERUI_WAYLAND}" = "ON" ]; then
+            sudo apt-get install -y --no-install-recommends \
+              build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
+              libcurl4-openssl-dev \
+              libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev \
+              libxss-dev libwayland-dev wayland-protocols libegl-dev libxkbcommon-dev \
+              libdecor-0-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+          else
+            sudo apt-get install -y --no-install-recommends \
+              build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
+              libcurl4-openssl-dev \
+              libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
+              libxfixes-dev libxss-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+          fi
 
       - name: 缓存 third_party
         id: third-party
         uses: actions/cache@v4
         with:
           path: cpp/third_party
-          key: third_party-linux-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
+          key: third_party-linux-${{ matrix.arch }}-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
 
       - name: 获取 SDL3 与 FreeType（third_party 不入库）
         if: steps.third-party.outputs.cache-hit != 'true'
@@ -139,7 +183,7 @@ jobs:
             V="${{ github.ref_name }}"
             V="${V#v}"
           fi
-          echo "version=${V:-0.1.4}" >> "$GITHUB_OUTPUT"
+          echo "version=${V:-0.1.6}" >> "$GITHUB_OUTPUT"
 
       - name: 编译并打包
         run: |
@@ -157,89 +201,13 @@ jobs:
       - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AetherUI-DEMO-X11
-          path: build-deb/*.deb
-          if-no-files-found: error
-
-  linux-wayland:
-    name: Linux Wayland（deb）
-    runs-on: ubuntu-24.04
-    env:
-      AETHERUI_PKG_NAME: aetherui-wayland
-      AETHERUI_PKG_LABEL: AetherUI-DEMO-Wayland
-      AETHERUI_WAYLAND: "ON"
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 安装系统依赖
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build curl ca-certificates dpkg-dev librsvg2-bin \
-            libcurl4-openssl-dev \
-            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxfixes-dev \
-            libxss-dev libwayland-dev wayland-protocols libegl-dev libxkbcommon-dev \
-            libdecor-0-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
-
-      - name: 缓存 third_party
-        id: third-party
-        uses: actions/cache@v4
-        with:
-          path: cpp/third_party
-          key: third_party-linux-sdl${{ env.SDL3_VERSION }}-ft${{ env.FREETYPE_VERSION }}
-
-      - name: 获取 SDL3 与 FreeType（third_party 不入库）
-        if: steps.third-party.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          curl -fsSL -o /tmp/sdl3.tar.gz \
-            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
-          mkdir -p cpp/third_party/SDL
-          tar -xzf /tmp/sdl3.tar.gz -C cpp/third_party/SDL --strip-components=1
-
-          FT_TAG="VER-${FREETYPE_VERSION//./-}"
-          curl -fsSL -o /tmp/freetype.tar.gz \
-            "https://github.com/freetype/freetype/archive/refs/tags/${FT_TAG}.tar.gz"
-          mkdir -p cpp/third_party/freetype
-          tar -xzf /tmp/freetype.tar.gz -C cpp/third_party/freetype --strip-components=1
-
-      - name: 确定版本号
-        id: ver
-        shell: bash
-        run: |
-          V="${{ inputs.version }}"
-          V="${V#v}"
-          V="${V%%+*}"
-          if [ -z "$V" ] && [ "${{ github.ref_type }}" = "tag" ]; then
-            V="${{ github.ref_name }}"
-            V="${V#v}"
-          fi
-          echo "version=${V:-0.1.4}" >> "$GITHUB_OUTPUT"
-
-      - name: 编译并打包
-        run: |
-          set -euo pipefail
-          chmod +x packaging/build-deb.sh
-          packaging/build-deb.sh "${{ steps.ver.outputs.version }}"
-
-      - name: 冒烟测试（离屏渲染一帧）
-        run: |
-          set -euo pipefail
-          BIN=$(ls "build-deb/stage/"*"/usr/bin/${AETHERUI_PKG_NAME}")
-          SDL_VIDEODRIVER=offscreen "$BIN" --shot /tmp/smoke.ppm dark icons
-          test -s /tmp/smoke.ppm
-
-      - name: 上传 artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AetherUI-DEMO-Wayland
+          name: AetherUI-DEMO-${{ matrix.label }}-${{ matrix.arch }}
           path: build-deb/*.deb
           if-no-files-found: error
 
   release:
     name: 挂到 Release
-    needs: [windows, linux-x11, linux-wayland]
+    needs: [windows, linux]
     # tag 推送时自动发；手动运行勾了 publish 就用输入的版本号建 tag 再发。
     if: github.ref_type == 'tag' || inputs.publish
     runs-on: ubuntu-24.04

@@ -84,6 +84,12 @@ struct Item {
 
 }  // namespace
 
+namespace {
+/// 缓存上限：超过就整体清空（界面文案数量有限，不需要精细淘汰）。
+constexpr size_t kLayoutCacheLimit = 1024;
+constexpr size_t kMeasureCacheLimit = 4096;
+}  // namespace
+
 TextRenderer::TextRenderer() : atlas_(static_cast<size_t>(kAtlasSize) * kAtlasSize, 0) {}
 
 TextRenderer::~TextRenderer() {
@@ -242,6 +248,12 @@ float TextRenderer::measure(const char* utf8, int face_index, float size) {
     if (utf8 == nullptr || faces_.empty()) {
         return 0.0f;
     }
+    const MeasureKey key{utf8, face_index, size};
+    if (kMeasureCacheLimit > 0) {
+        if (const auto hit = measure_cache_.find(key); hit != measure_cache_.end()) {
+            return hit->second;
+        }
+    }
     float width = 0.0f;
     const char* p = utf8;
     while (*p != '\0') {
@@ -255,6 +267,9 @@ float TextRenderer::measure(const char* utf8, int face_index, float size) {
         }
         width += glyph(picked, size, cp).advance;
     }
+    if (measure_cache_.size() < kMeasureCacheLimit) {
+        measure_cache_.emplace(key, width);
+    }
     return width;
 }
 
@@ -264,6 +279,26 @@ TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
     if (utf8 == nullptr || faces_.empty()) {
         return result;
     }
+
+    const LayoutKey key{utf8,        fmt.face,        fmt.size,
+                        fmt.line_height, fmt.max_width, fmt.align,
+                        fmt.italic,  fmt.force_face};
+    if (kLayoutCacheLimit > 0) {
+        if (const auto hit = layout_cache_.find(key); hit != layout_cache_.end()) {
+            return hit->second;
+        }
+    }
+    // 写完缓存再返回，避免每个 return 分支都重复写。
+    const auto finish = [this, &key](const TextLayout& value) {
+        if (kLayoutCacheLimit == 0) {
+            return value;
+        }
+        if (layout_cache_.size() >= kLayoutCacheLimit) {
+            layout_cache_.clear();
+        }
+        layout_cache_.emplace(key, value);
+        return value;
+    };
 
     std::vector<Item> items;
     items.reserve(std::strlen(utf8));
@@ -292,7 +327,7 @@ TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
 
     const size_t n = items.size();
     if (n == 0) {
-        return result;
+        return finish(result);
     }
 
     // 前缀和：任意行宽 = prefix[end] - prefix[start]。
@@ -332,7 +367,7 @@ TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
         lines.emplace_back(start, n);
     }
     if (lines.empty()) {
-        return result;
+        return finish(result);
     }
 
     const float line_ascent = ascent(fmt.face, fmt.size);
@@ -376,7 +411,7 @@ TextLayout TextRenderer::layout(const char* utf8, const TextFormat& fmt) {
         }
     }
 
-    return result;
+    return finish(result);
 }
 
 void TextRenderer::draw(Painter& painter, const TextLayout& layout, float x, float y, Color color) {
