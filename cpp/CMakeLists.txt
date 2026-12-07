@@ -130,6 +130,7 @@ add_executable(aetherui
     src/ui/button.cpp
     src/ui/icon_tile.cpp
     src/ui/toggle_switch.cpp
+    src/ui/check_box.cpp
     src/ui/radio_button.cpp
     src/ui/slider.cpp
     src/ui/progress_bar.cpp

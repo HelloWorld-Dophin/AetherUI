@@ -25,6 +25,9 @@ public:
     bool handle_event(const Event& event, const UiContext& ui);
     bool animating(double now) const { return bar.animating(now); }
 
+    /// 是否只在滚动 / 悬停时显示滚动条（默认常显）。
+    void set_scrollbar_auto_hide(bool value) { bar.set_auto_hide(value); }
+
     /// 设置内容裁剪，绘制完内容后用返回值恢复。
     Recti begin_clip(const Context& ctx) const;
     void end_clip(const Context& ctx, Recti saved) const;

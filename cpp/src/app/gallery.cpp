@@ -21,8 +21,8 @@ constexpr int kBoxNumeric = 1;
 constexpr int kBoxDisabled = 2;
 constexpr int kBoxIcon = 3;
 
-constexpr int kIconColumns = 3;
-constexpr float kIconsViewportHeight = 512.0f;
+/// 图标格子的最小宽度（逻辑点）：列数按可用宽度自适应，窗口变宽就多排几列。
+constexpr float kIconMinCellWidth = 240.0f;
 constexpr float kIconsRowGap = 12.0f;
 constexpr float kIconCellHeight = 88.0f;
 constexpr float kTileGap = 8.0f;
@@ -108,6 +108,7 @@ void Gallery::build_widgets() {
     icon_control_button_ = icons::index_of("CONTROL_BUTTON");
     icon_chevron_down_ = icons::index_of("CHEVRON_DOWN");
     icon_toggle_ = icons::index_of("TOGGLE");
+    icon_check_ = icons::index_of("CHECKMARK");
     icon_radio_ = icons::index_of("CHECKMARK_CIRCLE");
     icon_slider_ = icons::index_of("FILTER");
     icon_progress_ = icons::index_of("ARROW_TRENDING");
@@ -120,28 +121,28 @@ void Gallery::build_widgets() {
 
     const Theme& theme = themes_.theme();
 
-    // ---- 导航：12 个主条目 + 「关于」固定底部 ----
+    // ---- 导航：13 个主条目 + 「关于」固定底部 ----
     const struct {
         const char* label;
         int icon;
-    } nav_specs[13] = {
+    } nav_specs[14] = {
         {"主页", icon_home_},           {"输入框", icon_cursor_},
         {"数字框", icon_number_},       {"按钮", icon_control_button_},
         {"下拉框", icon_chevron_down_}, {"开关", icon_toggle_},
-        {"单选", icon_radio_},          {"滑块", icon_slider_},
-        {"加载条", icon_progress_},     {"画板", icon_canvas_},
-        {"字体", icon_text_font_},      {"图标", icon_grid_},
-        {"关于", icon_info_},
+        {"复选", icon_check_},          {"单选", icon_radio_},
+        {"滑块", icon_slider_},         {"加载条", icon_progress_},
+        {"画板", icon_canvas_},         {"字体", icon_text_font_},
+        {"图标", icon_grid_},           {"关于", icon_info_},
     };
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 13; ++i) {
         NavItem item;
         item.label = nav_specs[i].label;
         item.icon = nav_specs[i].icon;
         nav_.items.push_back(item);
     }
     NavItem about;
-    about.label = nav_specs[12].label;
-    about.icon = nav_specs[12].icon;
+    about.label = nav_specs[13].label;
+    about.icon = nav_specs[13].icon;
     nav_.footer.push_back(about);
     nav_.items[0].selected = true;
     nav_.scrollbar = true;
@@ -338,6 +339,20 @@ void Gallery::build_widgets() {
             }
         };
     }
+
+    // ---- 复选框：未选 / 已选 / 三态不确定 + 两个禁用示例 ----
+    checks_.assign(5, CheckBox{});
+    checks_[0].label = "未选中";
+    checks_[1].label = "已勾选";
+    checks_[1].set_default_state(CheckState::Checked);
+    checks_[2].label = "不确定（三态）";
+    checks_[2].three_state = true;
+    checks_[2].set_default_state(CheckState::Indeterminate);
+    checks_[3].label = "禁用（未选中）";
+    checks_[3].disabled = true;
+    checks_[4].label = "禁用（已勾选）";
+    checks_[4].disabled = true;
+    checks_[4].set_default_state(CheckState::Checked);
 
     // ---- 滑块：默认 / 显示数值 / 步进 10% / 禁用 ----
     sliders_.assign(4, Slider{});
@@ -588,6 +603,11 @@ void Gallery::refresh_focus_targets() {
                 focus_.add(&box);
             }
             break;
+        case Page::Check:
+            for (CheckBox& check : checks_) {
+                focus_.add(&check);
+            }
+            break;
         case Page::Radio:
             for (RadioButton& radio : radios_) {
                 focus_.add(&radio);
@@ -692,9 +712,18 @@ void Gallery::layout(double now) {
     }
     const float scroll_offset = page_scrolls ? page_scroll_.offset() : 0.0f;
 
-    page_x_ = nav_w + kContentPadding * s;
-    page_y_ = view_top + kContentPadding * s - scroll_offset;
-    content_w_ = std::max(width_ - nav_w - kContentPadding * 2.0f * s, 0.0f);
+    // 页面区域 = 窗口去掉导航栏，再扣一圈内边距（两栏切分 + 内缩）。
+    Rect main_area;
+    {
+        Rect nav_area;
+        split_x(Rect{0.0f, 0.0f, width_, height_}, nav_w, 0.0f, nav_area, main_area);
+        main_area.y = view_top;
+        main_area.h = view_h;
+        main_area = padding(main_area, kContentPadding * s);
+    }
+    page_x_ = main_area.x;
+    page_y_ = main_area.y - scroll_offset;
+    content_w_ = main_area.w;
 
     // 右上角主题下拉框贴内容区右上角。
     theme_dropdown_.measure(text_, theme, s);
@@ -728,6 +757,9 @@ void Gallery::layout(double now) {
             break;
         case Page::Toggle:
             content_bottom = layout_toggle(top, s);
+            break;
+        case Page::Check:
+            content_bottom = layout_check(top, s);
             break;
         case Page::Radio:
             content_bottom = layout_radio(top, s);
@@ -912,6 +944,36 @@ float Gallery::layout_toggle(float top, float s) {
     return y;
 }
 
+float Gallery::layout_check(float top, float s) {
+    const Theme& theme = themes_.theme();
+    float y = top;
+    // 第一行三种状态，第二行禁用示例。
+    const int row_ends[2][2] = {{0, 3}, {3, 5}};
+    for (const auto& row : row_ends) {
+        float x = page_x_;
+        float row_h = 0.0f;
+        for (int i = row[0]; i < row[1]; ++i) {
+            CheckBox& check = checks_[static_cast<size_t>(i)];
+            check.measure(text_, theme, s);
+            check.place(x, y, s);
+            x += check.rect.w + kRadioGap * s;
+            row_h = std::max(row_h, check.rect.h);
+        }
+        y += row_h + kRowGap * s;
+    }
+
+    note_.text =
+        "方框 20 × 20、圆角 4：未选中是中性细边框（1），悬停 / 按下叠一层很浅的灰；"
+        "勾选后填充强调色、边框淡出，对勾从中心略微放大淡入。打开 three_state 后点击循环"
+        "「未选 → 勾选 → 不确定（横杠）」，on_change 回调会带上 CheckState。";
+    note_.face = kFaceRegular;
+    note_.style = TextStyle::Caption;
+    note_.role = TextRole::Secondary;
+    note_.wrap = true;
+    note_.layout(text_, theme, s, page_x_, y + kSectionGap * s, content_w_);
+    return note_.rect.bottom();
+}
+
 float Gallery::layout_radio(float top, float s) {
     const Theme& theme = themes_.theme();
     float y = top;
@@ -965,17 +1027,31 @@ float Gallery::layout_slider(float top, float s) {
 float Gallery::layout_progress(float top, float s) {
     const Theme& theme = themes_.theme();
 
+    // 左右两栏：左边加载条占满，右边固定 220pt 放状态单选（窄屏时压到下面）。
+    const bool stacked = stack_vertically(width_ / s);
+    Rect left_column{page_x_, top, content_w_, 0.0f};
+    Rect right_column{page_x_, top, content_w_, 0.0f};
+    if (stacked) {
+        Rect below;
+        split_y(Rect{page_x_, top, content_w_, 240.0f * s}, 40.0f * s, kSectionGap * s, left_column,
+                below);
+        right_column = below;
+    } else {
+        split_x(Rect{page_x_, top, content_w_, 0.0f}, std::max(content_w_ - 220.0f * s -
+                                                                 64.0f * s, 0.0f),
+                64.0f * s, left_column, right_column);
+    }
+
     // 左：单条加载条（无说明列、无百分比）。
     progress_bar_.measure(text_, theme, s);
-    progress_bar_.place(page_x_, top, 0.0f, s);
+    progress_bar_.place(left_column.x, left_column.y, 0.0f, s);
 
     // 右：状态单选（小标题 + 竖排三项）。
-    const float radio_x = page_x_ + progress_bar_.rect.w + 64.0f * s;
-    progress_state_caption_.layout(text_, theme, s, radio_x, top, 0.0f);
+    progress_state_caption_.layout(text_, theme, s, right_column.x, right_column.y, 0.0f);
     float y = progress_state_caption_.rect.bottom() + kRowGap * s;
     for (RadioButton& radio : progress_states_) {
         radio.measure(text_, theme, s);
-        radio.place(radio_x, y, s);
+        radio.place(right_column.x, y, s);
         y += radio.rect.h;
     }
 
@@ -1083,16 +1159,15 @@ float Gallery::layout_icons(float top, float s) {
     icon_search_.place(page_x_, top);
 
     const int count = static_cast<int>(icon_matches_.size());
-    const int rows = (count + kIconColumns - 1) / kIconColumns;
-    const float cell_h = kIconCellHeight * s;
-    const float row_gap = kIconsRowGap * s;
-    const float content_h =
-        rows > 0 ? static_cast<float>(rows) * (cell_h + row_gap) - row_gap : 0.0f;
-
+    // 流式网格：列数按可用宽度自适应（每格至少 kIconMinCellWidth，窄屏时收紧到 160）。
+    const float min_cell =
+        (breakpoint_for(width_ / s) == Breakpoint::Compact ? 160.0f : kIconMinCellWidth) * s;
     const float view_top = icon_search_.field.bottom() + kRowGap * s;
     const float available = std::max(height_ - view_top - kContentPadding * s, 120.0f * s);
-    icons_view_.layout(page_x_, view_top, content_w_,
-                       std::min(kIconsViewportHeight * s, available), content_h, s);
+    FlowLayout flow;
+    flow.reset(Rect{page_x_, view_top, content_w_, available}, min_cell, kIconCellHeight * s,
+               kTileGap * s, kIconsRowGap * s);
+    icons_view_.layout(page_x_, view_top, content_w_, available, flow.content_height(count), s);
 
     // 关键词变化后把滚动位置拉回顶部。
     if (icon_search_.text != icon_filter_source_) {
@@ -1101,19 +1176,18 @@ float Gallery::layout_icons(float top, float s) {
     }
 
     const Rect content = icons_view_.content_rect();
-    const float gap = kTileGap * s;
-    const float cell_w = std::max((content.w - gap * 2.0f) / 3.0f, 0.0f);
+    flow.reset(content, min_cell, kIconCellHeight * s, kTileGap * s, kIconsRowGap * s);
+    const float cell_w = flow.cell_width();
+    const float cell_h = kIconCellHeight * s;
 
     for (IconTile& tile : icon_tiles_) {
         tile.visible = false;
     }
 
-    Grid grid;
-    grid.reset(content.x, content.y, kIconColumns, cell_w, cell_h, gap, row_gap);
     const float offset = icons_view_.offset();
     for (int i = 0; i < count; ++i) {
         IconTile& tile = icon_tiles_[static_cast<size_t>(icon_matches_[static_cast<size_t>(i)])];
-        const Rect cell = grid.cell(i);
+        const Rect cell = flow.cell(i);
         const float y = cell.y - offset;
         tile.place(cell.x, y, cell_w, cell_h, s);
         tile.visible = y + cell_h > content.y && y < content.bottom();
@@ -1148,11 +1222,16 @@ float Gallery::layout_about(float top, float s) {
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
 
-    // 检查更新：按钮 + 右侧结果（与按钮垂直居中）。
+    // 检查更新：按钮 + 右侧结果（横向堆叠，垂直居中）。
     const float check_y = about_os_value_.rect.bottom() + kRowGap * s;
     update_check_.measure(text_, theme, s);
-    update_check_.place(page_x_, check_y);
-    update_result_.layout(text_, theme, s, update_check_.rect.right() + kRowGap * s, check_y, 0.0f);
+    HStack check_row;
+    check_row.reset(Rect{page_x_, check_y, content_w_, update_check_.rect.h}, kRowGap * s,
+                    AlignY::Center);
+    const Rect check_button = check_row.next(update_check_.rect.w, update_check_.rect.h);
+    const Rect check_text = check_row.next(0.0f, theme.caption.line_height * s);
+    update_check_.place(check_button.x, check_y);
+    update_result_.layout(text_, theme, s, check_text.x, check_y, 0.0f);
     update_result_.rect.y += (update_check_.rect.h - update_result_.rect.h) * 0.5f;
 
     // 更新日志：标题 + 每行版本号与说明。
@@ -1264,6 +1343,12 @@ void Gallery::draw_page(const Context& ctx) {
                 toggle.draw(ctx);
             }
             break;
+        case Page::Check:
+            for (const CheckBox& check : checks_) {
+                check.draw(ctx);
+            }
+            note_.draw(ctx);
+            break;
         case Page::Radio:
             for (const RadioButton& radio : radios_) {
                 radio.draw(ctx);
@@ -1356,6 +1441,8 @@ std::string Gallery::page_title() const {
             return "下拉框";
         case Page::Toggle:
             return "开关";
+        case Page::Check:
+            return "复选框";
         case Page::Radio:
             return "单选";
         case Page::Slider:
@@ -1392,6 +1479,9 @@ std::string Gallery::page_caption() const {
         case Page::Toggle:
             return "ToggleSwitch · 点击切换 · 按住滑块拖拽实时跟随，松开后按轨道中点吸附 · 拖拽放大 "
                    "/ 回弹 · 禁用态不可交互";
+        case Page::Check:
+            return "CheckBox · 方框 20 / 圆角 4 · 勾选填充强调色 + 对勾淡入 · 三态可开 · "
+                   "悬停 / 按下很浅的灰底 · 点击或 Space 切换";
         case Page::Radio:
             return "RadioButton · 圆环直径 20 · 选中为强调色粗环（4）/ 未选中细环（1）· "
                    "悬停 / 按下内孔补间同滑块圆点（6 → 7 → 5）· 点击或 Space 选择 · "
@@ -1489,6 +1579,9 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 break;
             case Page::Toggle:
                 forward_events(toggles_, event, ui);
+                break;
+            case Page::Check:
+                forward_events(checks_, event, ui);
                 break;
             case Page::Radio:
                 forward_events(radios_, event, ui);

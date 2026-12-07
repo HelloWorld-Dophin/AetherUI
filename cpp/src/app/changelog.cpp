@@ -436,7 +436,12 @@ const Changelog& builtin_changelog() {
     static const Changelog kBuiltin = {
         "0.1.6",
         {
-            {"0.1.6", "2026-12-06",
+            {"0.1.6", "2026-12-07",
+             "新增 CheckBox 复选框（WinUI 3 风格，支持未选 / 勾选 / 不确定三态，勾选时填充强调色"
+             "并对勾淡入）；新增整套布局接口（HStack / VStack 权重分配、FlowLayout 自动换行、"
+             "Dock 停靠、两栏切分、对齐 / 内边距 / 尺寸约束、响应式断点）；图标页改为流式网格"
+             "并按窗口高度铺满，全屏不再留空白；导航栏新增滚动条接口（可开关、可设为滚动时才"
+             "显示），底部项固定、上方列表滚动；修复细描边因透明度重复相乘几乎不可见的问题。"
              "修复 deb 在 deepin 25 上提示「依赖关系不满足：libcurl4t64」：Linux 改为运行时加载"
              "系统自带的 libcurl，包依赖只剩 libc6 / libstdc++6 / libgcc-s1；系统没有 libcurl 时"
              "检查更新退回内置日志。"},

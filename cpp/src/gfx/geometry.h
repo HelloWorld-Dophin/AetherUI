@@ -73,6 +73,15 @@ struct Rect {
     }
 
     Rect inset(float d) const { return Rect{x + d, y + d, w - d * 2.0f, h - d * 2.0f}; }
+    /// 四边分别内缩。
+    Rect inset(float left, float top, float right_d, float bottom_d) const {
+        return Rect{x + left, y + top, w - left - right_d, h - top - bottom_d};
+    }
+    Rect offset(float dx, float dy) const { return Rect{x + dx, y + dy, w, h}; }
+    Rect with_size(float width, float height) const { return Rect{x, y, width, height}; }
+    Rect with_height(float height) const { return Rect{x, y, w, height}; }
+    float center_x() const { return x + w * 0.5f; }
+    float center_y() const { return y + h * 0.5f; }
 };
 
 struct Recti {

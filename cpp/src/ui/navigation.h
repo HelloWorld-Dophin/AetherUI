@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/scroll_bar.h"
 #include "ui/widget.h"
 
 namespace aether {
@@ -41,10 +42,19 @@ struct NavigationView : Widget {
 
     float bar_rendered = 0.0f;
     bool bar_ready = false;
-    /// 列表中最近一次的滚动偏移（此处列表不产生滚动，保留接口）。
+    /// 列表中最近一次的滚动偏移（物理像素，向下为正）。
     float scroll_offset = 0.0f;
+    /// 内容超出条目区域时可滚动的距离；0 表示不需要滚动条。
+    float max_scroll = 0.0f;
+    /// 导航列表的滚动条（内容超出时才出现，拖动 / 滚轮都能用）。
+    ScrollBar scroll;
 
     NavigationView();
+
+    /// 是否显示滚动条：关闭后滚轮仍可滚动内容，只是不画滚动条。
+    void set_scrollbar(bool value) { scrollbar = value; }
+    /// 滚动条只在滚动 / 悬停时出现，停下后淡出。
+    void set_scrollbar_auto_hide(bool value) { scroll.set_auto_hide(value); }
 
     void set_expanded(bool value, double now, const Theme& theme);
     void toggle_expanded(double now, const Theme& theme);

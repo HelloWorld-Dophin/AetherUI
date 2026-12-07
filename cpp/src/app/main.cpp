@@ -84,6 +84,9 @@ aether::Page page_from_name(const char* name) {
     if (std::strcmp(name, "toggle") == 0) {
         return aether::Page::Toggle;
     }
+    if (std::strcmp(name, "check") == 0 || std::strcmp(name, "checkbox") == 0) {
+        return aether::Page::Check;
+    }
     if (std::strcmp(name, "radio") == 0) {
         return aether::Page::Radio;
     }

@@ -42,7 +42,7 @@ bool ScrollView::handle_event(const Event& event, const UiContext& ui) {
             if (!hit_test(event.x, event.y)) {
                 return false;
             }
-            bar.wheel(event.wheel);
+            bar.wheel(event.wheel, ui.now);
             return true;
         default:
             return false;

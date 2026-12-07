@@ -26,6 +26,8 @@ constexpr float kBarStretchMax = 0.35f;
 constexpr float kBarRestStretch = 0.4f;
 constexpr float kBarThinMax = 0.25f;
 constexpr float kNavWidthDuration = 0.167f;
+/// 滚动条占位宽度（逻辑点）。
+constexpr float kScrollBarWidth = 12.0f;
 
 }  // namespace
 
@@ -73,10 +75,26 @@ void NavigationView::pointer_up(double now) {
 bool NavigationView::animating(double now, const Theme& theme) const {
     (void)theme;
     return width.running(now, kNavWidthDuration) || hamburger.running(now, kHamburgerDuration) ||
-           bar.running(now, kBarMoveDuration);
+           bar.running(now, kBarMoveDuration) || scroll.animating(now);
 }
 
 bool NavigationView::handle_event(const Event& event, const UiContext& ui) {
+    // 滚动条优先处理（拖动 / 悬停），之后把偏移同步回列表。
+    if (max_scroll > 0.0f) {
+        const bool consumed = scroll.handle_event(event, ui);
+        scroll_offset = static_cast<float>(scroll.value);
+        if (consumed) {
+            return true;
+        }
+    }
+    if (event.type == Event::Type::Wheel) {
+        if (max_scroll <= 0.0f || !region.contains(event.x, event.y)) {
+            return false;
+        }
+        scroll.wheel(event.wheel, ui.now);
+        scroll_offset = static_cast<float>(scroll.value);
+        return true;
+    }
     switch (event.type) {
         case Event::Type::MouseMove: {
             hamburger_hovered = hamburger_at(event.x, event.y);
@@ -135,6 +153,16 @@ void NavigationView::layout(float x, float y, float w, float h, float s) {
         }
     }
     (void)h;
+
+    // 只有主列表滚动：可滚动距离 = 主列表高度 - 页脚上方可用高度。
+    const float list_h = footer_top(region.h, s);
+    max_scroll = std::max(main_bottom(s) - list_h, 0.0f);
+    scroll_offset = std::clamp(scroll_offset, 0.0f, max_scroll);
+    scroll.layout(region.x + region.w - kScrollBarWidth * s, region.y, kScrollBarWidth * s, list_h,
+                  s);
+    scroll.set_range(0.0, static_cast<double>(max_scroll));
+    scroll.set_page_size(list_h);
+    scroll.set_value(static_cast<double>(scroll_offset));
 }
 
 float NavigationView::footer_height(float s) const {
@@ -154,23 +182,27 @@ float NavigationView::main_bottom(float s) const {
 }
 
 float NavigationView::footer_top(float region_h, float s) const {
-    return std::max(region_h - footer_height(s), main_bottom(s));
+    // 页脚固定在底部，只有上面的主列表滚动；内容不够高时页脚也照样贴底。
+    return std::max(region_h - footer_height(s), 0.0f);
 }
 
 Rect NavigationView::item_rect(int index, float s) const {
     const int main_count = static_cast<int>(items.size());
     if (index >= 0 && index < main_count) {
         return Rect{region.x + kListPadding * s,
-                    region.y + kListTop * s + static_cast<float>(index) * (kItemHeight + kItemGap) * s,
+                    region.y + kListTop * s +
+                        static_cast<float>(index) * (kItemHeight + kItemGap) * s - scroll_offset,
                     std::max(rect.w - kListPadding * 2.0f * s, 0.0f), kItemHeight * s};
     }
     const int local = index - main_count;
     if (local >= 0 && local < static_cast<int>(footer.size())) {
+        // 页脚固定，不参与滚动。
         return Rect{region.x + kListPadding * s,
                     region.y + footer_top(region.h, s) + kListTop * s +
                         static_cast<float>(local) * (kItemHeight + kItemGap) * s,
                     std::max(rect.w - kListPadding * 2.0f * s, 0.0f), kItemHeight * s};
     }
+
     return Rect{};
 }
 
@@ -178,8 +210,14 @@ int NavigationView::item_at(float x, float y, float s) const {
     if (!region.contains(x, y)) {
         return -1;
     }
-    const int total = static_cast<int>(items.size() + footer.size());
+    const int main_count = static_cast<int>(items.size());
+    const float footer_y = region.y + footer_top(region.h, s);
+    const int total = main_count + static_cast<int>(footer.size());
     for (int i = 0; i < total; ++i) {
+        // 被页脚盖住的主列表条目不再响应命中。
+        if (i < main_count && y >= footer_y) {
+            continue;
+        }
         if (item_rect(i, s).contains(x, y)) {
             return i;
         }
@@ -191,6 +229,7 @@ float NavigationView::bar_target(float region_h, float s) const {
     const int main_count = static_cast<int>(items.size());
     if (selected >= main_count && selected < main_count + static_cast<int>(footer.size())) {
         const int local = selected - main_count;
+        // 页脚固定，不随滚动移动。
         return footer_top(region_h, s) + kListTop * s +
                static_cast<float>(local) * (kItemHeight + kItemGap) * s + kItemHeight * 0.5f * s;
     }
@@ -261,11 +300,11 @@ void NavigationView::draw(const Context& ctx) const {
         line_y += line_h + gap;
     }
 
-    // 条目列表（裁剪到条目区域）。
+    // 条目列表：主列表跟随滚动并裁到页脚上方，页脚固定在底部不参与滚动。
     const Recti saved_clip = painter.clip();
-    painter.set_clip(intersect(saved_clip, cover(region)));
-
-    const int total = static_cast<int>(items.size() + footer.size());
+    const int main_count = static_cast<int>(items.size());
+    const int total = main_count + static_cast<int>(footer.size());
+    const float footer_y = region.y + footer_top(region.h, s);
     const float label_alpha =
         reveal > kLabelRevealThreshold
             ? std::clamp((reveal - kLabelRevealThreshold) / (1.0f - kLabelRevealThreshold), 0.0f, 1.0f)
@@ -274,13 +313,13 @@ void NavigationView::draw(const Context& ctx) const {
     const float label_size = theme.body.size * s;
     const float label_line = theme.body.line_height * s;
 
-    for (int index = 0; index < total; ++index) {
-        const NavItem& item =
-            index < static_cast<int>(items.size()) ? items[static_cast<size_t>(index)]
-                                                   : footer[static_cast<size_t>(index - items.size())];
+    const auto draw_item = [&](int index) {
+        const NavItem& item = index < main_count
+                                  ? items[static_cast<size_t>(index)]
+                                  : footer[static_cast<size_t>(index - main_count)];
         const Rect box_item = item_rect(index, s);
         if (box_item.w <= 0.0f) {
-            continue;
+            return;
         }
         if (item.selected) {
             painter.fill_round_rect(box_item, theme.radius_control * s, theme.selected_background);
@@ -297,9 +336,28 @@ void NavigationView::draw(const Context& ctx) const {
                       icon_x + (kIconSize + 12.0f) * s, box_item.y + (box_item.h - label_line) * 0.5f,
                       with_alpha(theme.text_primary, label_alpha));
         }
-    }
+    };
 
+    // 主列表（可滚动，滚到页脚下的部分直接裁掉）。
+    painter.set_clip(intersect(saved_clip, cover(Rect{region.x, region.y, region.w,
+                                                     std::max(footer_y - region.y, 0.0f)})));
+    for (int index = 0; index < main_count; ++index) {
+        draw_item(index);
+    }
     painter.set_clip(saved_clip);
+
+    // 页脚：永远显示。
+    painter.set_clip(intersect(saved_clip, cover(Rect{region.x, footer_y, region.w,
+                                                     std::max(region.bottom() - footer_y, 0.0f)})));
+    for (int index = main_count; index < total; ++index) {
+        draw_item(index);
+    }
+    painter.set_clip(saved_clip);
+
+    // 内容超出条目区域时才画滚动条（可以整体关掉）。
+    if (scrollbar && max_scroll > 0.0f) {
+        scroll.draw(ctx);
+    }
 
     // 选中指示条：位置 + Squash & Stretch。
     const float target = bar_target(region.h, s);
@@ -318,7 +376,12 @@ void NavigationView::draw(const Context& ctx) const {
     const float bar_y = region.y + std::round(center - bar_h * 0.5f);
 
     const Recti saved_clip2 = painter.clip();
-    painter.set_clip(intersect(saved_clip2, cover(region)));
+    // 主列表的指示条不能画到页脚上，页脚的也不能跑到上面去。
+    const bool footer_selected = selected >= static_cast<int>(items.size());
+    const Rect bar_clip =
+        footer_selected ? Rect{region.x, footer_y, region.w, std::max(region.bottom() - footer_y, 0.0f)}
+                        : Rect{region.x, region.y, region.w, std::max(footer_y - region.y, 0.0f)};
+    painter.set_clip(intersect(saved_clip2, cover(bar_clip)));
     painter.fill_round_rect(Rect{bar_x, bar_y, bar_w, bar_h}, bar_w * 0.45f,
                             theme.accent_fill_default);
     painter.set_clip(saved_clip2);

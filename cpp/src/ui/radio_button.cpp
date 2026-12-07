@@ -160,9 +160,7 @@ void RadioButton::draw(const Context& ctx) const {
     // 悬停底衬：很浅的一层灰，进入 / 离开时淡入淡出。
     const float hover_value = hover.value(now, kHoverDuration, theme.easing);
     if (hover_value > 0.01f) {
-        painter.fill_circle(cx, cy, kHoverRadius * s,
-                            dim(theme.subtle_fill_secondary,
-                                theme.subtle_fill_secondary.a * hover_value));
+        painter.fill_circle(cx, cy, kHoverRadius * s, dim(theme.subtle_fill_secondary, hover_value));
     }
 
     // 未选中的中性细环；选中的强调色环由 `grow` 从中心「从小放大」。

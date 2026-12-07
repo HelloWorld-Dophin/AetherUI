@@ -17,6 +17,7 @@
 #include "ui/button.h"
 #include "ui/canvas.h"
 #include "ui/card.h"
+#include "ui/check_box.h"
 #include "ui/color_button.h"
 #include "ui/dropdown.h"
 #include "ui/focus.h"
@@ -42,6 +43,7 @@ enum class Page {
     Button,
     Dropdown,
     Toggle,
+    Check,
     Radio,
     Slider,
     Progress,
@@ -135,6 +137,7 @@ private:
     float layout_button(float top, float s);
     float layout_dropdown(float top, float s);
     float layout_toggle(float top, float s);
+    float layout_check(float top, float s);
     float layout_radio(float top, float s);
     float layout_slider(float top, float s);
     float layout_progress(float top, float s);
@@ -179,6 +182,8 @@ private:
     std::vector<Button> buttons_;
     std::vector<IconTile> icon_tiles_;
     ToggleSwitch toggles_[2];
+    /// 复选框演示：未选 / 已选 / 不确定 / 两个禁用。
+    std::vector<CheckBox> checks_;
     /// 单选框演示：一组三个 + 两个禁用示例。
     std::vector<RadioButton> radios_;
 
@@ -256,6 +261,7 @@ private:
     int icon_control_button_ = -1;
     int icon_chevron_down_ = -1;
     int icon_toggle_ = -1;
+    int icon_check_ = -1;
     int icon_radio_ = -1;
     int icon_slider_ = -1;
     int icon_progress_ = -1;

@@ -9,6 +9,9 @@ constexpr float kWidgetThickness = 12.0f;
 constexpr float kBarThickness = 6.0f;
 constexpr float kTrackInset = 2.0f;
 constexpr float kMinThumb = 16.0f;
+/// 自动隐藏：停下后再停留 1 秒，然后用 0.25 秒淡出。
+constexpr float kAutoHideHold = 1.0f;
+constexpr float kAutoHideFade = 0.25f;
 
 }  // namespace
 
@@ -72,7 +75,10 @@ void ScrollBar::release(double now, const Theme& theme) {
     press.retarget(0.0f, now, theme.motion_fast, theme.easing);
 }
 
-void ScrollBar::wheel(float delta) { apply(value - static_cast<double>(delta)); }
+void ScrollBar::wheel(float delta, double now) {
+    touch(now);
+    apply(value - static_cast<double>(delta));
+}
 
 bool ScrollBar::handle_event(const Event& event, const UiContext& ui) {
     switch (event.type) {
@@ -81,6 +87,9 @@ bool ScrollBar::handle_event(const Event& event, const UiContext& ui) {
             if (inside != hovered) {
                 hovered = inside;
                 hover.retarget(inside ? 1.0f : 0.0f, ui.now, ui.theme.motion_fast, ui.theme.easing);
+            }
+            if (inside || dragging) {
+                touch(ui.now);
             }
             if (dragging) {
                 drag_to(event.y - rect.y);
@@ -91,6 +100,7 @@ bool ScrollBar::handle_event(const Event& event, const UiContext& ui) {
             if (event.key != 1 || !rect.contains(event.x, event.y)) {
                 return false;
             }
+            touch(ui.now);
             press_at(event.y - rect.y, ui.now, ui.theme);
             return true;
         case Event::Type::MouseUp:
@@ -105,7 +115,12 @@ bool ScrollBar::handle_event(const Event& event, const UiContext& ui) {
 }
 
 bool ScrollBar::animating(double now) const {
-    return hover.running(now, 0.15f) || press.running(now, 0.15f);
+    if (hover.running(now, 0.15f) || press.running(now, 0.15f)) {
+        return true;
+    }
+    // 自动隐藏时，活动期内要持续重绘，停留计时和淡出才走得动。
+    return auto_hide &&
+           (fade.running(now, kAutoHideFade) || now - active_at_ < kAutoHideHold + kAutoHideFade);
 }
 
 void ScrollBar::apply(double v) { value = std::clamp(v, min, max); }
@@ -120,14 +135,26 @@ void ScrollBar::draw(const Context& ctx) const {
     const float press_value = press.value(now, theme.motion_fast, theme.easing);
     const float active = std::max(hover_value, press_value);
 
+    // 自动隐藏：滚动 / 悬停 / 拖动时出现，停下 1 秒后淡出。
+    float visible = 1.0f;
+    if (auto_hide) {
+        const bool active_now = hovered || dragging || now - active_at_ < kAutoHideHold;
+        fade.retarget(active_now ? 1.0f : 0.0f, now, kAutoHideFade, theme.easing);
+        visible = fade.value(now, kAutoHideFade, theme.easing);
+        if (visible <= 0.01f) {
+            return;
+        }
+    }
+
     const float bar_w = kBarThickness * s;
     const float radius = bar_w * 0.5f;
     const float track_start = rect.y + kTrackInset * s;
     const float track_len = std::max(rect.h - kTrackInset * 2.0f * s, 0.0f);
 
     if (hover_value > 0.001f) {
-        painter.fill_round_rect(Rect{rect.x + (rect.w - bar_w) * 0.5f, track_start, bar_w, track_len},
-                                radius, with_alpha(theme.scrollbar_track, theme.scrollbar_track.a * active));
+        painter.fill_round_rect(
+            Rect{rect.x + (rect.w - bar_w) * 0.5f, track_start, bar_w, track_len}, radius,
+            with_alpha(theme.scrollbar_track, theme.scrollbar_track.a * active * visible));
     }
 
     const float length = thumb_length();
@@ -136,7 +163,7 @@ void ScrollBar::draw(const Context& ctx) const {
 
     Color base = disabled ? with_alpha(theme.scrollbar_thumb, theme.scrollbar_thumb.a * 0.4f)
                           : mix(theme.scrollbar_thumb, theme.scrollbar_thumb_hover, active);
-    painter.fill_round_rect(thumb, radius, base);
+    painter.fill_round_rect(thumb, radius, with_alpha(base, base.a * visible));
 }
 
 }  // namespace aether
