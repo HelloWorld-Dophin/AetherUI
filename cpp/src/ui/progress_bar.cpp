@@ -67,8 +67,8 @@ bool ProgressBar::animating(double now) const {
     if (disabled) {
         return false;
     }
-    // 运行中（或不确定型）会一直动，其余状态只在切换 / 数据变化后的短动画里动。
-    if (indeterminate || state == ProgressState::Normal) {
+    // 不确定型一直在滑；确定型只有状态切换 / 数值变化后的短动画在动。
+    if (indeterminate && state == ProgressState::Normal) {
         return true;
     }
     return now - switch_at_ < kSwitchDuration || now - reveal_at_ < kRevealDuration;
@@ -105,6 +105,9 @@ void ProgressBar::draw(const Context& ctx) const {
     Painter& painter = ctx.painter;
     const Theme& theme = ctx.theme;
     const float s = ctx.s;
+    if (animating(ctx.now)) {
+        frame::request();  // 高亮条还在动：让宿主继续出下一帧
+    }
     const float opacity = disabled ? kDisabledOpacity : 1.0f;
     const float bar_h = kBarHeight * s;
     const float bar_radius = bar_h * 0.5f;

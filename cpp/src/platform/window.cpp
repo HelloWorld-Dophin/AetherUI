@@ -25,6 +25,51 @@ bool format_is_direct(SDL_PixelFormat format) {
     return format == SDL_PIXELFORMAT_ARGB8888 || format == SDL_PIXELFORMAT_XRGB8888;
 }
 
+/// 两帧之间变化像素的包围盒（整行相同时直接跳过，只逐像素找首个 / 末个不同点）。
+Recti changed_bounds(const Surface& a, const Surface& b) {
+    const int w = std::min(a.width(), b.width());
+    const int h = std::min(a.height(), b.height());
+    int min_x = w;
+    int max_x = -1;
+    int min_y = h;
+    int max_y = -1;
+    const size_t row_bytes = static_cast<size_t>(w) * sizeof(uint32_t);
+    for (int y = 0; y < h; ++y) {
+        const uint32_t* ra = a.row(y);
+        const uint32_t* rb = b.row(y);
+        if (std::memcmp(ra, rb, row_bytes) == 0) {
+            continue;
+        }
+        int x0 = 0;
+        while (x0 < w && ra[x0] == rb[x0]) {
+            ++x0;
+        }
+        int x1 = w - 1;
+        while (x1 > x0 && ra[x1] == rb[x1]) {
+            --x1;
+        }
+        min_x = std::min(min_x, x0);
+        max_x = std::max(max_x, x1);
+        min_y = std::min(min_y, y);
+        max_y = std::max(max_y, y);
+    }
+    if (max_x < min_x || max_y < min_y) {
+        return Recti{};
+    }
+    return Recti{min_x, min_y, max_x - min_x + 1, max_y - min_y + 1};
+}
+
+/// 把 `src` 的一块矩形**覆盖式**拷到 `dst`（两者尺寸相同，行跨度各自独立）。
+void copy_rect(const Surface& src, Surface& dst, Recti area) {
+    if (area.empty()) {
+        return;
+    }
+    const size_t bytes = static_cast<size_t>(area.w) * sizeof(uint32_t);
+    for (int y = area.y; y < area.bottom(); ++y) {
+        std::memcpy(dst.row(y) + area.x, src.row(y) + area.x, bytes);
+    }
+}
+
 /// 环境变量开关：未设、"0"、空串都算关闭。
 bool env_enabled(const char* name) {
     const char* value = SDL_getenv(name);
@@ -68,13 +113,22 @@ SDL_SystemCursor system_cursor_for_index(int index) {
 
 /// 一个圆角方块的 alpha 覆盖率：4×4 超采样求出圆内比例，再按预乘语义逐通道缩放。
 void mask_corner(uint32_t* pixels, int stride, int x0, int y0, int size, float cx, float cy,
-                 float radius) {
+                 float radius, Recti area) {
     constexpr int kSamples = 4;
     constexpr float kStep = 1.0f / kSamples;
     constexpr int kTotal = kSamples * kSamples;
+    // 整个方块都不在脏区里就跳过（部分提交时最多只有一个角需要重算）。
+    if (intersect(Recti{x0, y0, size, size}, area).empty()) {
+        return;
+    }
     for (int y = 0; y < size; ++y) {
         uint32_t* row = pixels + static_cast<size_t>(y0 + y) * stride + x0;
-        for (int x = 0; x < size; ++x) {
+        if (y0 + y < area.y || y0 + y >= area.bottom()) {
+            continue;
+        }
+        const int x_begin = std::max(0, area.x - x0);
+        const int x_end = std::min(size, area.right() - x0);
+        for (int x = x_begin; x < x_end; ++x) {
             int inside = 0;
             for (int sy = 0; sy < kSamples; ++sy) {
                 const float dy = static_cast<float>(y0 + y) + (sy + 0.5f) * kStep - cy;
@@ -170,6 +224,11 @@ void Window::destroy() {
         SDL_DestroySurface(own_surface_);
         own_surface_ = nullptr;
     }
+    cache_pixels_.clear();
+    shown_pixels_.clear();
+    cache_w_ = 0;
+    cache_h_ = 0;
+    cache_full_ = true;
 #if defined(_WIN32)
     destroy_layered_surface();
 #endif
@@ -261,25 +320,30 @@ Surface Window::begin_frame() {
     if (window_surface == nullptr) {
         return Surface{};
     }
-
-    if (format_is_direct(window_surface->format)) {
-        return Surface(static_cast<uint32_t*>(window_surface->pixels), window_surface->w,
-                       window_surface->h, window_surface->pitch / 4);
-    }
-
-    if (own_surface_ == nullptr || own_surface_->w != window_surface->w ||
-        own_surface_->h != window_surface->h) {
-        if (own_surface_ != nullptr) {
-            SDL_DestroySurface(own_surface_);
-        }
-        own_surface_ = SDL_CreateSurface(window_surface->w, window_surface->h,
-                                         SDL_PIXELFORMAT_ARGB8888);
-    }
-    if (own_surface_ == nullptr) {
+    const int w = window_surface->w;
+    const int h = window_surface->h;
+    if (w <= 0 || h <= 0 || !ensure_cache(w, h)) {
         return Surface{};
     }
-    return Surface(static_cast<uint32_t*>(own_surface_->pixels), own_surface_->w, own_surface_->h,
-                   own_surface_->pitch / 4);
+    // 软件表面没有 alpha 通道也没有部分合成，画进跨帧保留的离屏缓冲，
+    // 结束时只把变化的矩形贴出去（调用方看到的仍是「一帧一块像素」）。
+    return Surface(cache_pixels_.data(), w, h, w);
+}
+
+bool Window::ensure_cache(int width, int height) {
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
+    if (cache_w_ == width && cache_h_ == height && cache_pixels_.size() == count) {
+        return true;
+    }
+    cache_pixels_.assign(count, 0u);
+    shown_pixels_.assign(count, 0u);
+    cache_w_ = width;
+    cache_h_ = height;
+    cache_full_ = true;  // 新缓冲是空的，下一次必须整窗提交
+    return true;
 }
 
 void Window::end_frame() {
@@ -290,8 +354,8 @@ void Window::end_frame() {
         Surface frame = wayland_frame_.frame();
         if (frame.valid()) {
             // shm buffer 自带 alpha：边框直接画进去，圆角靠合成器混合。
-            draw_border(frame);
-            apply_corner_alpha(frame, true);
+            draw_border(frame, frame.bounds());
+            apply_corner_alpha(frame, true, frame.bounds());
             wayland_frame_.commit();
         }
         return;
@@ -304,9 +368,14 @@ void Window::end_frame() {
         Surface frame(static_cast<uint32_t*>(present_bits_) +
                           static_cast<size_t>(present_offset_y_) * present_width_ + present_offset_x_,
                       present_client_w_, present_client_h_, present_width_);
-        draw_border(frame);
-        apply_corner_alpha(frame, true);
+        draw_border(frame, frame.bounds());
+        apply_corner_alpha(frame, true, frame.bounds());
         present_layered();
+        // 自己用 UpdateLayeredWindow 上屏，SDL 不替我们校验 WM_PAINT；
+        // 不标记的话 Windows 会一直重投 WM_PAINT，事件队列永远不空（空闲时会变成空转）。
+        if (hwnd_ != nullptr) {
+            ValidateRect(static_cast<HWND>(hwnd_), nullptr);
+        }
         maybe_start_pending_drag();
         return;
     }
@@ -316,22 +385,56 @@ void Window::end_frame() {
     if (window_surface == nullptr) {
         return;
     }
+    const int w = window_surface->w;
+    const int h = window_surface->h;
+    if (cache_pixels_.empty() || cache_w_ != w || cache_h_ != h) {
+        return;  // 这一帧没画过（或尺寸刚变）
+    }
+    Surface frame(cache_pixels_.data(), w, h, w);
+    Surface shown(shown_pixels_.data(), w, h, w);
+    const Recti full{0, 0, w, h};
+    Recti area = full;
+    if (!cache_full_) {
+        // 与上一帧逐像素比对：相同就整块不提交，变了就只提交这个包围盒。
+        area = changed_bounds(frame, shown);
+        if (area.empty()) {
+            return;
+        }
+    }
+    cache_full_ = false;
+
     // 只有 ARGB8888 的窗口表面才保留 alpha；XRGB 会把它丢掉，圆角只能靠区域裁剪。
     const bool has_alpha = window_surface->format == SDL_PIXELFORMAT_ARGB8888;
-    if (own_surface_ != nullptr) {
-        Surface frame(static_cast<uint32_t*>(own_surface_->pixels), own_surface_->w, own_surface_->h,
-                      own_surface_->pitch / 4);
-        draw_border(frame);
-        apply_corner_alpha(frame, has_alpha);
-        SDL_SetSurfaceBlendMode(own_surface_, SDL_BLENDMODE_NONE);
-        SDL_BlitSurface(own_surface_, nullptr, window_surface, nullptr);
-    } else {
-        Surface frame(static_cast<uint32_t*>(window_surface->pixels), window_surface->w,
-                      window_surface->h, window_surface->pitch / 4);
-        draw_border(frame);
-        apply_corner_alpha(frame, has_alpha);
+    const bool direct = format_is_direct(window_surface->format);
+    SDL_Surface* target = window_surface;
+    if (!direct) {
+        // 格式不一致时先落到 ARGB 中转表面，交给 SDL 做转换。
+        if (own_surface_ == nullptr || own_surface_->w != w || own_surface_->h != h) {
+            if (own_surface_ != nullptr) {
+                SDL_DestroySurface(own_surface_);
+            }
+            own_surface_ = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_ARGB8888);
+        }
+        if (own_surface_ == nullptr) {
+            return;
+        }
+        target = own_surface_;
     }
-    SDL_UpdateWindowSurface(window_);
+    Surface dst(static_cast<uint32_t*>(target->pixels), w, h, target->pitch / 4);
+    copy_rect(frame, dst, area);
+    // 边框与圆角只画在脏区里：覆盖在刚贴过去的内容上，不会和上一帧的边框叠色。
+    draw_border(dst, area);
+    apply_corner_alpha(dst, has_alpha, area);
+    // 记录这次提交的内容（不含边框），作为下一帧的比对基准。
+    copy_rect(frame, shown, area);
+
+    SDL_Rect sub{area.x, area.y, area.w, area.h};
+    if (!direct) {
+        SDL_SetSurfaceBlendMode(own_surface_, SDL_BLENDMODE_NONE);
+        SDL_BlitSurface(own_surface_, &sub, window_surface, &sub);
+    }
+    // 只提交这一块，其余像素留在窗口表面上不重传。
+    SDL_UpdateWindowSurfaceRects(window_, &sub, 1);
     if (present_ == Present::Shape && shape_dirty_) {
         refresh_window_shape();
     }
@@ -340,6 +443,35 @@ void Window::end_frame() {
 void Window::set_corner_radius(float radius) {
     corner_radius_ = std::max(radius, 0.0f);
     shape_dirty_ = true;
+}
+
+void Window::set_title(const char* title) {
+    if (window_ == nullptr || title == nullptr) {
+        return;
+    }
+    SDL_SetWindowTitle(window_, title);
+}
+
+void Window::set_size(int width, int height) {
+    if (window_ == nullptr || width <= 0 || height <= 0) {
+        return;
+    }
+    SDL_SetWindowSize(window_, width, height);
+}
+
+void Window::set_resizable(bool value) {
+    resizable_ = value;
+    if (window_ == nullptr) {
+        return;
+    }
+    SDL_SetWindowResizable(window_, value);
+}
+
+void Window::set_min_size(int width, int height) {
+    if (window_ == nullptr) {
+        return;
+    }
+    SDL_SetWindowMinimumSize(window_, width, height);
 }
 
 void Window::set_border_color(Color color) { border_color_ = color; }
@@ -361,8 +493,8 @@ void Window::set_icon(const uint32_t* argb, int width, int height) {
     SDL_DestroySurface(icon);
 }
 
-void Window::draw_border(Surface& frame) const {
-    if (border_color_.a <= 0.0f || !frame.valid()) {
+void Window::draw_border(Surface& frame, Recti area) const {
+    if (border_color_.a <= 0.0f || !frame.valid() || area.empty()) {
         return;
     }
     // 边框逻辑宽度固定 1px，高 DPI 下换算成物理像素；贴外沿绘制，避免糊成两像素。
@@ -370,6 +502,7 @@ void Window::draw_border(Surface& frame) const {
     const Rect outer{0.0f, 0.0f, static_cast<float>(frame.width()),
                      static_cast<float>(frame.height())};
     Painter painter(frame);
+    painter.set_clip(area);  // 部分提交时只画脏区，避免和上一帧的边框叠色
     painter.stroke_round_rect(outer, corner_radius_px(), width, border_color_);
 }
 
@@ -380,8 +513,8 @@ float Window::corner_radius_px() const {
     return corner_radius_ * scale_;
 }
 
-void Window::apply_corner_alpha(Surface& frame, bool has_alpha) const {
-    if (!has_alpha) {
+void Window::apply_corner_alpha(Surface& frame, bool has_alpha, Recti area) const {
+    if (!has_alpha || area.empty()) {
         return;
     }
     const float radius = corner_radius_px();
@@ -394,11 +527,14 @@ void Window::apply_corner_alpha(Surface& frame, bool has_alpha) const {
     uint32_t* pixels = frame.pixels();
     const int stride = frame.stride();
     // 只有四个 r×r 方块里存在半透明像素，其余保持不透明，开销可以忽略。
-    mask_corner(pixels, stride, 0, 0, size, radius, radius, radius);
-    mask_corner(pixels, stride, w - size, 0, size, static_cast<float>(w) - radius, radius, radius);
-    mask_corner(pixels, stride, 0, h - size, size, radius, static_cast<float>(h) - radius, radius);
+    // 部分提交时四个角里只有一个可能落在脏区，其余跳过，避免重复压 alpha。
+    mask_corner(pixels, stride, 0, 0, size, radius, radius, radius, area);
+    mask_corner(pixels, stride, w - size, 0, size, static_cast<float>(w) - radius, radius, radius,
+                area);
+    mask_corner(pixels, stride, 0, h - size, size, radius, static_cast<float>(h) - radius, radius,
+                area);
     mask_corner(pixels, stride, w - size, h - size, size, static_cast<float>(w) - radius,
-                static_cast<float>(h) - radius, radius);
+                static_cast<float>(h) - radius, radius, area);
 }
 
 void Window::init_present() {
@@ -580,7 +716,7 @@ void Window::present_layered() {
 #endif
 
 int Window::edge_at(float x, float y) const {
-    if (window_ == nullptr || maximized()) {
+    if (window_ == nullptr || maximized() || !resizable_) {
         return 0;
     }
     int ww = 0;
@@ -814,6 +950,27 @@ void Window::request_close() {
     SDL_PushEvent(&quit);
 }
 
+void Window::wait_event(int timeout_ms) {
+    if (window_ == nullptr) {
+        SDL_Delay(static_cast<Uint32>(timeout_ms));
+        return;
+    }
+    SDL_Event raw;
+    if (SDL_WaitEventTimeout(&raw, timeout_ms)) {
+        // 不在这里转换：塞回队列，交给 poll() 统一处理（拖动 / 光标等状态逻辑只写一份）。
+        SDL_PushEvent(&raw);
+    }
+}
+
+void Window::wake() {
+    if (window_ == nullptr) {
+        return;
+    }
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    SDL_PushEvent(&event);
+}
+
 bool Window::poll(Event& out) {
     if (window_ == nullptr) {
         return false;
@@ -912,6 +1069,12 @@ bool Window::poll(Event& out) {
                 out = Event{};
                 out.type = Event::Type::SystemTheme;
                 out.dark = SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK;
+                return true;
+            case SDL_EVENT_WINDOW_EXPOSED:
+                // 被遮挡后重新露出：软件表面的内容可能已不可信，下一次整窗提交。
+                cache_full_ = true;
+                out = Event{};
+                out.type = Event::Type::Expose;
                 return true;
             default:
                 break;

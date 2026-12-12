@@ -34,6 +34,9 @@ struct TitleBar : Widget {
     bool handle_event(const Event& event, const UiContext& ui) override;
 
 private:
+    /// 把可拖动区域上报给宿主：标题栏去掉右侧三个窗口按钮的部分
+    /// （Wayland 由合成器接管拖动，其它平台忽略）。
+    void sync_drag_area(const UiContext& ui) const;
     double last_click_ = -1.0;
     float last_click_x_ = 0.0f;
 };

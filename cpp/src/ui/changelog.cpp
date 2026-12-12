@@ -1,10 +1,11 @@
-﻿#include "app/changelog.h"
+﻿#include "ui/changelog.h"
 
 #include <mutex>
 #include <thread>
 #include <utility>
 
 #include "platform/http.h"
+#include "ui/widget.h"  // frame::request：后台结果到了主动要一帧
 
 namespace aether {
 namespace {
@@ -393,7 +394,7 @@ struct ChangelogFeed::State {
     bool running = false;
 };
 
-const char* app_version() { return "0.1.6"; }
+const char* app_version() { return "0.1.7"; }
 
 bool version_is_newer(const std::string& latest, const std::string& current) {
     // 按非数字切段（"0.1.5" → 0,1,5），逐段比数字；缺的段按 0 算。
@@ -434,8 +435,19 @@ bool version_is_newer(const std::string& latest, const std::string& current) {
 const Changelog& builtin_changelog() {
     // 最新的在前；远端拉不到时就用这一份。
     static const Changelog kBuiltin = {
-        "0.1.6",
+        "0.1.7",
         {
+            {"0.1.7", "2026-12-12",
+             "新增浮层体系（Overlay / OverlayHost）：下拉面板与右键菜单画在所有页面内容之上，"
+             "不再被内容区或滚动视口裁剪，点空白 / Esc 统一收起。新增右键菜单控件与输入框右键"
+             "菜单：内置粘贴 / 复制 / 剪切 / 全选（自带图标，可逐项开关，粘贴仅在剪贴板有文本时"
+             "出现），支持追加自定义项，弹出为 167ms 淡入 + 滑入（Fluent Direct Entrance）。"
+             "输入框新增字体设置（字号 / 字重 / 斜体），光标、选区、输入法锚点同步跟随。"
+             "App 对标 Qt：exec / quit / post / process_events / exit_code，新增 set_title / "
+             "set_icon / set_size / set_resizable / set_min_size，窗口拖动、边框、图标全部收进库内。"
+             "新增 app_identity（标题 / 图标 / 版本单一来源）与 UpdateCard 检查更新控件。"
+             "字体改为 gzip 内嵌 + 运行时解压，Windows 单文件 exe 从 75MB 降到 40MB，"
+             "deb 数据量从 71.8MB 降到 36.4MB。空闲时停等事件不再空转，空闲 CPU 占用 0%。"},
             {"0.1.6", "2026-12-07",
              "新增 CheckBox 复选框（WinUI 3 风格，支持未选 / 勾选 / 不确定三态，勾选时填充强调色"
              "并对勾淡入）；新增整套布局接口（HStack / VStack 权重分配、FlowLayout 自动换行、"
@@ -557,6 +569,9 @@ bool ChangelogFeed::start() {
                 state->status = Status::Failed;
             }
         }
+        // 结果到了就要求重绘一帧：主线程在绘制时 poll() 拿结果，
+        // 不需要宿主定时轮询（空闲时也能立刻刷新）。
+        frame::request();
     }).detach();
     return true;
 }

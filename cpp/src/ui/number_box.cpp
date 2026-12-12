@@ -344,10 +344,14 @@ void NumberBox::draw(const Context& ctx) const {
                   text_x - scroll, text_y,
                   disabled ? theme.text_disabled : theme.text_primary);
 
-        if (focused && !has_selection() && std::fmod(now, 1.06) < 0.53) {
-            painter.fill_rect(Rect{text_x + caret_local - scroll, area.y + kPaddingVertical * s,
-                                   std::max(s, 1.0f), area.h - kPaddingVertical * 2.0f},
-                              theme.text_primary);
+        if (focused) {
+            // 光标闪烁按时间切换，必须持续重绘（熄灭的那半秒也要回来）。
+            frame::request();
+            if (!has_selection() && std::fmod(now, 1.06) < 0.53) {
+                painter.fill_rect(Rect{text_x + caret_local - scroll, area.y + kPaddingVertical * s,
+                                       std::max(s, 1.0f), area.h - kPaddingVertical * 2.0f},
+                                  theme.text_primary);
+            }
         }
     }
     painter.set_clip(saved_clip);

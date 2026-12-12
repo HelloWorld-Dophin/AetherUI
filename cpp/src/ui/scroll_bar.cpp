@@ -141,6 +141,10 @@ void ScrollBar::draw(const Context& ctx) const {
         const bool active_now = hovered || dragging || now - active_at_ < kAutoHideHold;
         fade.retarget(active_now ? 1.0f : 0.0f, now, kAutoHideFade, theme.easing);
         visible = fade.value(now, kAutoHideFade, theme.easing);
+        if (active_now || fade.running(now, kAutoHideFade)) {
+            // 停留计时与淡出都得靠连续重绘才走得动（停留期没有动画，value 不会登记）。
+            frame::request();
+        }
         if (visible <= 0.01f) {
             return;
         }

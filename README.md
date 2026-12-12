@@ -167,7 +167,7 @@ Windows 上这份产物约 3.8 MB，字体从 `assets/fonts/` 读取，`.exe` �
 
 ### 打包与分发
 
-网页上出全部产物：仓库 **Actions → build → Run workflow**，填版本号（默认 `0.1.6`），
+网页上出全部产物：仓库 **Actions → build → Run workflow**，填版本号（默认 `0.1.7`），
 勾上 `publish` 会先把同名 Release / tag 删掉再重建。跑完得到五份产物：
 
 | 产物 | 说明 |

@@ -1,5 +1,6 @@
 ﻿//! Dropdown：闭合框复用输入框底盘 + 右侧箭头，悬浮面板可上下 / 居中展开。
-//! 尺寸与配色遵循 Fluent 下拉框规范；面板互斥与「点外部收起」由 DropdownGroup 统一处理。
+//! 尺寸与配色遵循 Fluent 下拉框规范；面板本身是浮层（见 `ui/overlay.h`），
+//! 由浮层宿主负责互斥与「点空白收起」。
 
 #pragma once
 
@@ -7,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/overlay.h"
 #include "ui/widget.h"
 
 namespace aether {
@@ -19,7 +21,7 @@ struct DropdownOption {
 
 enum class PanelPlacement { Above, Center, Below };
 
-struct Dropdown : Widget {
+struct Dropdown : Widget, Overlay {
     std::vector<DropdownOption> items;
     int selected = -1;
     bool disabled = false;
@@ -65,23 +67,13 @@ struct Dropdown : Widget {
 
     bool hit_test(float x, float y) const override { return field.contains(x, y); }
     bool handle_event(const Event& event, const UiContext& ui) override;
-};
 
-/// 一组互斥的下拉框：同一时刻只有一个面板展开，点击面板外的地方全部收起。
-class DropdownGroup {
-public:
-    void add(Dropdown& dropdown) { items_.push_back(&dropdown); }
-    void clear() { items_.clear(); }
-
-    bool handle_event(const Event& event, const UiContext& ui);
-    void close_all(double now, const Theme& theme);
-    void draw_panels(const Context& ctx) const;
-    bool animating(double now) const;
-
-    const std::vector<Dropdown*>& items() const { return items_; }
-
-private:
-    std::vector<Dropdown*> items_;
+    // ---- Overlay：面板画在页面内容之上，不受内容区裁剪 ----
+    bool overlay_visible(double now) const override { return panel_visible(now); }
+    void overlay_draw(const Context& ctx) const override;
+    bool overlay_hits(float x, float y, const Theme& theme, float s) const override;
+    bool overlay_event(const Event& event, const UiContext& ui) override;
+    void overlay_dismiss(double now, const Theme& theme) override { close(now, theme); }
 };
 
 }  // namespace aether

@@ -1,5 +1,6 @@
 /cpp/build
 /cpp/build-exe
+/cpp/build-bundle
 /cpp/third_party/*
 !/cpp/third_party/lunasvg/
 /.trae

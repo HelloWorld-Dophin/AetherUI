@@ -1,11 +1,12 @@
 ﻿//! TextBox：圆角 6 / 内边距 12·10 / 底边基线与焦点高亮的输入框。
-//! 底盘与输入行为都在本文件内维护。
+//! 底盘与输入行为都在本文件内维护；字体与右键菜单都可在控件上直接设置。
 
 #pragma once
 
 #include <string>
 #include <vector>
 
+#include "ui/context_menu.h"
 #include "ui/widget.h"
 
 namespace aether {
@@ -19,6 +20,25 @@ struct TextBox : Widget {
     /// 右侧图标下标：默认 DISMISS，可换成自定义图标。
     int right_icon = -1;
     bool right_icon_custom = false;
+
+    // ---- 字体 ----
+    /// 字号（逻辑点）；0 表示跟随主题正文。
+    float font_size = 0.0f;
+    /// 字重：300 细 / 400 常规 / 600 半粗（映射到已加载的字族）。
+    int font_weight = 400;
+    /// 斜体（合成倾斜，不改字宽）。
+    bool italic = false;
+
+    // ---- 右键菜单 ----
+    /// 是否允许右键菜单。
+    bool show_menu = true;
+    /// 内置项开关：粘贴 / 复制 / 剪切 / 全选。
+    bool menu_paste = true;
+    bool menu_copy = true;
+    bool menu_cut = true;
+    bool menu_select_all = true;
+    /// 追加在内置项之后的自定义项（图标填 `icons::index_of(...)`）。
+    std::vector<MenuItem> menu_extra;
 
     bool hovered = false;
     bool focused = false;
@@ -46,6 +66,15 @@ struct TextBox : Widget {
     Rect right_icon_rect(float s) const;
     /// 文本绘制起点（未缩放坐标需乘 s）。
     float text_left(float s) const;
+
+    /// 实际字号（像素）：自定义字号优先，否则用主题正文。
+    float text_size(const Theme& theme, float s) const;
+    /// 实际行高（像素），与字号等比。
+    float text_line_height(const Theme& theme, float s) const;
+    /// 字重对应的字体栈下标。
+    int text_face() const;
+    /// 在点击处打开右键菜单（内置项开关、剪贴板检测、自定义项都在这里收口）。
+    void open_menu(const UiContext& ui, float x, float y);
     /// 水平滚动偏移（像素）：内容超出可视宽度时由 `draw` 按光标位置自动调整。
     mutable float scroll = 0.0f;
 

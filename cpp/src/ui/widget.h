@@ -88,6 +88,17 @@ bool forward_events(Collection& widgets, const Event& event, const UiContext& ui
     return false;
 }
 
+/// 「还需要下一帧」的登记处：控件在绘制时通过它声明动画没结束、光标在闪，
+/// 宿主据此决定是否继续以 60fps 重绘；没有人登记时宿主就停下来等事件（省电）。
+namespace frame {
+
+/// 请求下一帧重绘（绘制过程中可以多次调用）。
+void request();
+/// 取走并清零当前请求；返回这一帧里有没有人请求过。
+bool take();
+
+}  // namespace frame
+
 /// 简单数值动画（167ms、cubic-bezier(0, 0, 0, 1) 为默认观感）。
 struct Anim {
     float from = 0.0f;

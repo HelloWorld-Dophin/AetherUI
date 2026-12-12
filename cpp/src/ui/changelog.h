@@ -33,7 +33,8 @@ bool parse_changelog(const std::string& json, Changelog& out);
 /// `latest` 是否比 `current` 新（按 x.y.z 逐段比较数字）。
 bool version_is_newer(const std::string& latest, const std::string& current);
 
-/// 后台线程拉取远端更新日志；主线程每帧 poll() 一次。
+/// 后台线程拉取远端更新日志；完成后会 `frame::request()` 唤醒一次重绘，
+/// 主线程在绘制时 poll() 取结果，不需要宿主定时轮询。
 class ChangelogFeed {
 public:
     enum class Status { Pending, Ready, Failed };
@@ -46,7 +47,7 @@ public:
     /// 发起一次拉取（已在拉取时直接返回 true）；没有可用的 HTTP 客户端时返回 false。
     bool start();
 
-    /// 每帧调用：Ready 时把结果移到 `out` 并复位；Failed 只报一次。
+    /// 每次绘制调用：Ready 时把结果移到 `out` 并复位；Failed 只报一次。
     Status poll(Changelog& out);
 
 private:

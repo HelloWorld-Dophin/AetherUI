@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ui/app_identity.h"
 #include "ui/icons.h"
 
 namespace aether {
@@ -61,12 +62,21 @@ void TitleBar::layout(float x, float y, float w, float s) {
     btn_minimize = Rect{btn_maximize.x - kCaptionWidth * s, y, kCaptionWidth * s, kHeight * s};
 }
 
+void TitleBar::sync_drag_area(const UiContext& ui) const {
+    if (ui.host == nullptr) {
+        return;
+    }
+    const float drag_right = std::min(bar.right(), btn_minimize.x);
+    ui.host->set_drag_area(bar.x, bar.y, std::max(drag_right - bar.x, 0.0f), bar.h);
+}
+
 bool TitleBar::handle_event(const Event& event, const UiContext& ui) {
     switch (event.type) {
         case Event::Type::MouseMove:
             hover_minimize = btn_minimize.contains(event.x, event.y);
             hover_maximize = btn_maximize.contains(event.x, event.y);
             hover_close = btn_close.contains(event.x, event.y);
+            sync_drag_area(ui);
             return false;
         case Event::Type::MouseDown: {
             if (event.key != 1) {
@@ -105,6 +115,7 @@ bool TitleBar::handle_event(const Event& event, const UiContext& ui) {
                 }
                 last_click_ = -1.0;
             } else {
+                sync_drag_area(ui);
                 if (host != nullptr) {
                     host->begin_drag();
                 }
@@ -131,19 +142,22 @@ void TitleBar::draw(const Context& ctx) const {
     }
 
     // 标题：强调色图标（与窗口图标同源）+ 12pt 次级文字。
+    // 优先用应用身份（App 改标题 / 图标后这里立刻生效），没有才回退到本控件的字段。
+    const std::string& shown_title = AppIdentity::title().empty() ? title : AppIdentity::title();
+    const AppIcon& shown_icon = AppIdentity::icon().valid() ? AppIdentity::icon() : icon;
     const float icon_size = std::round(16.0f * s);
     const float caption_line = theme.caption.line_height * s;
     const float text_x = bar.x + 12.0f * s + icon_size + 8.0f * s;
     const float icon_y = std::round(bar.y + (bar.h - icon_size) * 0.5f);
-    if (icon.valid()) {
-        icon.draw(painter, bar.x + 12.0f * s, icon_y, icon_size, 1.0f, theme.accent_fill_default,
-                  ctx.dark);
+    if (shown_icon.valid()) {
+        shown_icon.draw(painter, bar.x + 12.0f * s, icon_y, icon_size, 1.0f,
+                        theme.accent_fill_default, ctx.dark);
     } else {
         icons::draw(painter, sparkle_icon(), bar.x + 12.0f * s, icon_y, icon_size,
                     theme.accent_fill_default, 1.0f);
     }
-    draw_text(painter, ctx.text, title.c_str(), kFaceRegular, theme.caption.size * s, caption_line,
-              text_x, bar.y + (bar.h - caption_line) * 0.5f, theme.text_secondary);
+    draw_text(painter, ctx.text, shown_title.c_str(), kFaceRegular, theme.caption.size * s,
+              caption_line, text_x, bar.y + (bar.h - caption_line) * 0.5f, theme.text_secondary);
 
     // 三个窗口按钮。
     if (hover_minimize) {

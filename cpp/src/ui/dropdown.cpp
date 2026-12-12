@@ -156,68 +156,37 @@ bool Dropdown::handle_event(const Event& event, const UiContext& ui) {
     return false;
 }
 
-bool DropdownGroup::handle_event(const Event& event, const UiContext& ui) {
-    if (event.type == Event::Type::MouseMove) {
-        for (Dropdown* dropdown : items_) {
-            dropdown->handle_event(event, ui);
-        }
+bool Dropdown::overlay_hits(float x, float y, const Theme& theme, float s) const {
+    if (!open) {
         return false;
     }
-    if (event.type != Event::Type::MouseDown || event.key != 1) {
-        return false;
-    }
+    // 闭合框也算浮层的一部分：点它就收起别的面板、切换自己。
+    return field.contains(x, y) || panel_rect(theme, s).contains(x, y);
+}
 
-    // 后加入的面板在上层，先判面板，再判闭合框。
-    for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
-        Dropdown& dropdown = **it;
-        if (!dropdown.open || !dropdown.panel_rect(ui.theme, ui.s).contains(event.x, event.y)) {
-            continue;
-        }
-        const int index = dropdown.item_at(event.x, event.y, ui.theme, ui.s);
-        if (index >= 0) {
-            dropdown.select(index, ui.now, ui.theme);
-            if (dropdown.on_select) {
-                dropdown.on_select(index);
-            }
+bool Dropdown::overlay_event(const Event& event, const UiContext& ui) {
+    if (event.type != Event::Type::MouseDown) {
+        handle_event(event, ui);
+        return false;
+    }
+    const int index = open ? item_at(event.x, event.y, ui.theme, ui.s) : -1;
+    if (index >= 0) {
+        select(index, ui.now, ui.theme);
+        if (on_select) {
+            on_select(index);
         }
         return true;
     }
-    for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
-        Dropdown& dropdown = **it;
-        if (!dropdown.field.contains(event.x, event.y)) {
-            continue;
-        }
-        close_all(ui.now, ui.theme);
-        dropdown.toggle(ui.now, ui.theme);
+    if (field.contains(event.x, event.y)) {
+        toggle(ui.now, ui.theme);
         return true;
     }
-    // 点击面板与闭合框之外：全部收起。
-    close_all(ui.now, ui.theme);
+    close(ui.now, ui.theme);
     return false;
 }
 
-void DropdownGroup::close_all(double now, const Theme& theme) {
-    for (Dropdown* dropdown : items_) {
-        dropdown->close(now, theme);
-    }
-}
-
-void DropdownGroup::draw_panels(const Context& ctx) const {
-    for (const Dropdown* dropdown : items_) {
-        if (!dropdown->panel_visible(ctx.now)) {
-            continue;
-        }
-        dropdown->draw_panel(ctx, dropdown->panel_top(dropdown->field.y, ctx.theme, ctx.s));
-    }
-}
-
-bool DropdownGroup::animating(double now) const {
-    for (const Dropdown* dropdown : items_) {
-        if (dropdown->animating(now)) {
-            return true;
-        }
-    }
-    return false;
+void Dropdown::overlay_draw(const Context& ctx) const {
+    draw_panel(ctx, panel_top(field.y, ctx.theme, ctx.s));
 }
 
 const DropdownOption* Dropdown::selected_item() const {

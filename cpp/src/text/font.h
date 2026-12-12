@@ -171,6 +171,8 @@ private:
 
     FT_Library library_ = nullptr;
     std::vector<FT_Face> faces_;
+    /// 内存字体的字节（FreeType 不拷贝，生命周期必须由这里保证）。
+    std::vector<std::vector<uint8_t>> font_buffers_;
     std::vector<uint8_t> atlas_;
     int shelf_x_ = 1;
     int shelf_y_ = 1;
@@ -181,5 +183,12 @@ private:
     std::unordered_map<MeasureKey, float, MeasureKeyHash> measure_cache_;
     Glyph missing_;
 };
+
+/// 加载库自带的字体栈（更纱黑体三档 + Noto Symbols / Noto Emoji）。
+///
+/// 顺序：编进可执行文件的资源 → 可执行文件附近的 `assets/fonts/` →
+/// 当前工作目录 → 编译期约定的字体目录。返回成功加入字体栈的 face 数，
+/// 0 表示一个都没加载到（调用方应当放弃启动界面）。
+int load_bundled_fonts(TextRenderer& text);
 
 }  // namespace aether

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.20)
 
 project(AetherUI LANGUAGES C CXX)
 
@@ -105,7 +105,8 @@ endif()
 add_executable(aetherui
     src/app/main.cpp
     src/app/app.cpp
-    src/app/changelog.cpp
+    src/ui/changelog.cpp
+    src/ui/update_card.cpp
     src/app/gallery.cpp
     src/gfx/surface.cpp
     src/gfx/raster.cpp
@@ -117,6 +118,7 @@ add_executable(aetherui
     src/platform/embedded.cpp
     src/platform/paths.cpp
     src/platform/clipboard.cpp
+    src/text/font_pack.cpp
     src/text/font.cpp
     src/ui/theme.cpp
     src/ui/theme_manager.cpp
@@ -139,9 +141,12 @@ add_executable(aetherui
     src/ui/text_box.cpp
     src/ui/number_box.cpp
     src/ui/dropdown.cpp
+    src/ui/overlay.cpp
+    src/ui/context_menu.cpp
     src/ui/navigation.cpp
     src/ui/scroll_bar.cpp
     src/ui/scroll_view.cpp
+    src/ui/app_identity.cpp
     src/ui/title_bar.cpp
 )
 
@@ -158,6 +163,21 @@ endif()
 # Windows 下不弹控制台窗口：用窗口子系统，入口点仍是 main（/ENTRY:mainCRTStartup）。
 if(MSVC)
     target_link_options(aetherui PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
+endif()
+
+# --------------------------------------------------- 字体解压（gzip，无外部依赖）
+# 字体的 .ttf.gz 在运行期解压：复用 FreeType 自带的 zlib（inflate + 校验和），
+# 不额外引入 zlib 依赖，Windows / Linux 同一份代码。
+set(AETHERUI_ZLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/freetype/src/gzip")
+if(EXISTS "${AETHERUI_ZLIB_DIR}/inflate.c")
+    target_sources(aetherui PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/text/zlib_inflate.c"
+        "${AETHERUI_ZLIB_DIR}/zutil.c"
+        "${AETHERUI_ZLIB_DIR}/adler32.c"
+        "${AETHERUI_ZLIB_DIR}/crc32.c")
+    target_include_directories(aetherui PRIVATE "${AETHERUI_ZLIB_DIR}")
+else()
+    message(WARNING "未找到 FreeType 自带的 zlib：字体解压不可用（${AETHERUI_ZLIB_DIR}）")
 endif()
 
 # ------------------------------------------------------- HTTPS（更新日志拉取）
@@ -214,15 +234,16 @@ if(WIN32)
             NotoSansSymbols2-Regular.ttf
             NotoEmoji-Regular.ttf)
         foreach(font ${AETHERUI_BUNDLED_FONTS})
-            set(font_path "${AETHERUI_FONT_DIR}/${font}")
+            # 字体以 gzip 存（约减半），运行期由 text/font_pack 解压到内存。
+            set(font_path "${AETHERUI_FONT_DIR}/${font}.gz")
             if(NOT EXISTS "${font_path}")
-                message(FATAL_ERROR "打包字体缺失：${font_path}")
+                message(FATAL_ERROR "打包字体缺失：${font_path}（先用 gzip -9 生成 .ttf.gz）")
             endif()
             string(REPLACE "/" "\\\\" font_path_rc "${font_path}")
-            string(APPEND AETHERUI_RC_LINES "\"${font}\" RCDATA \"${font_path_rc}\"\n")
+            string(APPEND AETHERUI_RC_LINES "\"${font}.gz\" RCDATA \"${font_path_rc}\"\n")
         endforeach()
         target_compile_definitions(aetherui PRIVATE AETHERUI_BUNDLED_ASSETS=1)
-        message(STATUS "单文件模式：字体已编入 exe")
+        message(STATUS "单文件模式：字体（gzip）已编入 exe")
     endif()
 
     set(AETHERUI_RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/windows_resources.rc")
@@ -236,4 +257,6 @@ include(GNUInstallDirs)
 install(PROGRAMS $<TARGET_FILE:aetherui> DESTINATION ${CMAKE_INSTALL_BINDIR}
         RENAME ${AETHERUI_INSTALL_NAME})
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../assets/
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/${AETHERUI_INSTALL_NAME}/assets)
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/${AETHERUI_INSTALL_NAME}/assets
+        # 只装 `.ttf.gz`：裸 ttf 留在源码树，安装包体积减半。
+        PATTERN "fonts/*.ttf" EXCLUDE)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <SDL3/SDL.h>
 
@@ -69,8 +70,15 @@ size_t next_word_end(const std::string& s, size_t index) {
     return i;
 }
 
-bool valid_integer(const std::string& value) {
-    if (value.empty()) {
+/// 单行绘制：`draw_text` 不支持斜体，这里自己组格式（字重 / 斜体来自控件设置）。
+void draw_run(Painter& painter, TextRenderer& text, const std::string& value, int face, float size,
+              float line_height, bool italic, float x, float y, Color color) {
+    const TextLayout layout =
+        make_text(text, value.c_str(), face, size, line_height, 0.0f, 0, italic);
+    text.draw(painter, layout, x, y, color);
+}
+
+bool valid_integer(const std::string& value) {    if (value.empty()) {
         return true;
     }
     size_t i = 0;
@@ -98,6 +106,61 @@ void TextBox::measure(float s) {
 void TextBox::place(float x, float y) { field = Rect{x, y, width, height}; }
 
 float TextBox::text_left(float s) const { return field.x + kPaddingHorizontal * s; }
+
+int TextBox::text_face() const {
+    if (font_weight >= 600) {
+        return kFaceSemiBold;
+    }
+    if (font_weight > 0 && font_weight <= 300) {
+        return kFaceLight;
+    }
+    return kFaceRegular;
+}
+
+float TextBox::text_size(const Theme& theme, float s) const {
+    return font_size > 0.0f ? font_size * s : theme.body.size * s;
+}
+
+float TextBox::text_line_height(const Theme& theme, float s) const {
+    if (font_size <= 0.0f || theme.body.size <= 0.0f) {
+        return theme.body.line_height * s;
+    }
+    // 自定义字号时按主题的行高比例缩放，保持单行文本的垂直观感。
+    return font_size * (theme.body.line_height / theme.body.size) * s;
+}
+
+void TextBox::open_menu(const UiContext& ui, float x, float y) {
+    std::vector<MenuItem> items;
+    const bool has_sel = has_selection();
+    if (menu_cut) {
+        items.push_back(MenuItem{"剪切", icons::index_of("CUT"), has_sel && !disabled,
+                                 false, [this] { set_clipboard_text(cut_selection()); }});
+    }
+    if (menu_copy) {
+        items.push_back(MenuItem{"复制", icons::index_of("COPY"), has_sel, false,
+                                 [this] { set_clipboard_text(selected_text()); }});
+    }
+    if (menu_paste) {
+        // 剪贴板没有文本就不出现「粘贴」。
+        if (!clipboard_text().empty()) {
+            items.push_back(MenuItem{"粘贴", icons::index_of("CLIPBOARD"), !disabled, false,
+                                     [this] { paste(clipboard_text()); }});
+        }
+    }
+    if (menu_select_all) {
+        if (!items.empty()) {
+            MenuItem divider;
+            divider.separator = true;
+            items.push_back(divider);
+        }
+        items.push_back(MenuItem{"全选", icons::index_of("SQUARE_MULTIPLE"), !text.empty(), false,
+                                 [this] { select_all(); }});
+    }
+    for (const MenuItem& extra : menu_extra) {
+        items.push_back(extra);
+    }
+    context_menu().show(std::move(items), x, y, ui.text, ui.theme, ui.s, ui.now);
+}
 
 int TextBox::selection_begin() const { return std::min(anchor, caret); }
 
@@ -151,7 +214,7 @@ int TextBox::index_at_x(TextRenderer& text_renderer, float x, float s, float fon
     while (i < text.size()) {
         const size_t next = next_boundary(text, i);
         const float advance =
-            text_renderer.measure(text.substr(i, next - i).c_str(), kFaceRegular, font_size);
+            text_renderer.measure(text.substr(i, next - i).c_str(), text_face(), font_size);
         if (local < pen + advance * 0.5f) {
             return static_cast<int>(i);
         }
@@ -487,7 +550,7 @@ void TextBox::handle_key(const Event& event) {
 
 bool TextBox::handle_event(const Event& event, const UiContext& ui) {
     const float s = ui.s;
-    const float font_size = ui.theme.body.size * s;
+    const float font_size = text_size(ui.theme, s);
 
     switch (event.type) {
         case Event::Type::MouseMove: {
@@ -508,6 +571,16 @@ bool TextBox::handle_event(const Event& event, const UiContext& ui) {
             return false;
         }
         case Event::Type::MouseDown: {
+            if (event.key == 3) {
+                // 右键：框内才弹菜单（禁用状态下不弹）。
+                if (!field.contains(event.x, event.y)) {
+                    return false;
+                }
+                if (show_menu && !disabled) {
+                    open_menu(ui, event.x, event.y);
+                }
+                return true;
+            }
             if (event.key != 1 || !field.contains(event.x, event.y)) {
                 pressed = false;
                 return false;
@@ -577,14 +650,14 @@ void TextBox::sync_ime(const UiContext& ui) const {
         return;
     }
     const float s = ui.s;
-    const float line_height = ui.theme.body.line_height * s;
+    const float line_height = text_line_height(ui.theme, s);
     const float text_x = text_left(s);
     const float text_y = field.y + kChromePadding * s + kPaddingVertical * s;
     const size_t caret_index =
         std::min<size_t>(static_cast<size_t>(std::max(caret, 0)), text.size());
     const std::string prefix = text.substr(0, caret_index);
     const float caret_x =
-        text_x + text_width(ui.text, prefix.c_str(), kFaceRegular, ui.theme.body.size * s) - scroll;
+        text_x + text_width(ui.text, prefix.c_str(), text_face(), text_size(ui.theme, s)) - scroll;
     if (ime_valid && std::fabs(ime_x - caret_x) < 0.5f && std::fabs(ime_y - text_y) < 0.5f &&
         std::fabs(ime_h - line_height) < 0.5f) {
         return;
@@ -637,9 +710,9 @@ void TextBox::draw(const Context& ctx) const {
     }
 
     // ---- 文本 / 占位符 / 光标 ----
-    const int face = kFaceRegular;
-    const float font_size = theme.body.size * s;
-    const float line_height = theme.body.line_height * s;
+    const int face = text_face();
+    const float font_size = text_size(theme, s);
+    const float line_height = text_line_height(theme, s);
     const float text_x = area.x + kPaddingHorizontal * s;
     const float text_y = area.y + (area.h - line_height) * 0.5f;
     const bool show_placeholder = !focused && text.empty();
@@ -691,18 +764,21 @@ void TextBox::draw(const Context& ctx) const {
 
     if (show_placeholder) {
         if (!placeholder.empty()) {
-            draw_text(painter, text_renderer, placeholder.c_str(), face, font_size, line_height,
-                      text_x, text_y, disabled ? theme.text_disabled : theme.text_secondary);
+            draw_run(painter, text_renderer, placeholder, face, font_size, line_height, italic,
+                     text_x, text_y, disabled ? theme.text_disabled : theme.text_secondary);
         }
     } else {
-        draw_text(painter, text_renderer, text.c_str(), face, font_size, line_height,
-                  text_x - scroll, text_y,
-                  disabled ? theme.text_disabled : theme.text_primary);
+        draw_run(painter, text_renderer, text, face, font_size, line_height, italic,
+                 text_x - scroll, text_y, disabled ? theme.text_disabled : theme.text_primary);
 
-        if (focused && !has_selection() && std::fmod(now, 1.06) < 0.53) {
-            painter.fill_rect(Rect{text_x + caret_local - scroll, area.y + kPaddingVertical * s,
-                                   std::max(s, 1.0f), area.h - kPaddingVertical * 2.0f},
-                              theme.text_primary);
+        if (focused) {
+            // 光标闪烁按时间切换，必须持续重绘（熄灭的那半秒也要回来）。
+            frame::request();
+            if (!has_selection() && std::fmod(now, 1.06) < 0.53) {
+                painter.fill_rect(Rect{text_x + caret_local - scroll, area.y + kPaddingVertical * s,
+                                       std::max(s, 1.0f), area.h - kPaddingVertical * 2.0f},
+                                  theme.text_primary);
+            }
         }
     }
     painter.set_clip(saved_clip);

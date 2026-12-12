@@ -3,11 +3,21 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <vector>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
 #include "gfx/painter.h"
+#include "platform/embedded.h"
+#include "platform/paths.h"
+#include "text/font_pack.h"
+
+#ifndef AETHERUI_FONT_DIR
+#define AETHERUI_FONT_DIR ""
+#endif
 
 namespace aether {
 namespace {
@@ -125,9 +135,14 @@ int TextRenderer::add_face_memory(const void* data, size_t size) {
     if (library_ == nullptr || data == nullptr || size == 0) {
         return -1;
     }
+    // FreeType 不拷贝内存字体：由 TextRenderer 持有这份字节（解压出来的字体也走这里）。
+    font_buffers_.emplace_back(static_cast<const uint8_t*>(data),
+                               static_cast<const uint8_t*>(data) + size);
+    const std::vector<uint8_t>& buffer = font_buffers_.back();
     FT_Face face = nullptr;
-    if (FT_New_Memory_Face(library_, static_cast<const FT_Byte*>(data),
-                           static_cast<FT_Long>(size), 0, &face) != 0) {
+    if (FT_New_Memory_Face(library_, buffer.data(), static_cast<FT_Long>(buffer.size()), 0,
+                           &face) != 0) {
+        font_buffers_.pop_back();
         return -1;
     }
     FT_Select_Charmap(face, FT_ENCODING_UNICODE);
@@ -441,6 +456,81 @@ void TextRenderer::draw(Painter& painter, const TextLayout& layout, float x, flo
                                g.w, 1, kAtlasSize, color);
         }
     }
+}
+
+namespace {
+
+/// 读一个字体文件：`.gz` 先解压到内存再交给 FreeType，裸 ttf 直接打开。
+bool load_font_file(TextRenderer& text, const std::string& name_or_path) {
+    std::string path = find_asset(name_or_path);
+    if (path.empty()) {
+        path = name_or_path;  // 绝对路径（AETHERUI_FONT_DIR）原样用
+    }
+    const bool packed = path.size() > 3 && path.compare(path.size() - 3, 3, ".gz") == 0;
+    if (!packed) {
+        return text.add_face(path.c_str()) >= 0;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    const std::vector<uint8_t> data{std::istreambuf_iterator<char>(in),
+                                    std::istreambuf_iterator<char>()};
+    std::vector<uint8_t> plain;
+    if (!unpack(data.data(), data.size(), plain)) {
+        return false;
+    }
+    return text.add_face_memory(plain.data(), plain.size()) >= 0;
+}
+
+}  // namespace
+
+int load_bundled_fonts(TextRenderer& text) {
+    if (!text.init()) {
+        return 0;
+    }
+    static const char* const kFiles[] = {
+        "SarasaUiSC-Regular.ttf", "SarasaUiSC-Light.ttf", "SarasaUiSC-SemiBold.ttf",
+        "NotoSansSymbols2-Regular.ttf", "NotoEmoji-Regular.ttf",
+    };
+    int loaded = 0;
+    for (const char* file : kFiles) {
+        // 字体优先取 `.gz`（体积约减半）：编进 exe 的资源同名带 .gz，
+        // 磁盘上则先找 `.ttf.gz`、再退回裸 `.ttf`。
+        const std::string packed_name = std::string(file) + ".gz";
+        EmbeddedAsset embedded;
+        const bool has_embedded = embedded_asset(packed_name.c_str(), embedded) ||
+                                  embedded_asset(file, embedded);
+        if (has_embedded) {
+            std::vector<uint8_t> plain;
+            const void* data = embedded.data;
+            size_t size = embedded.size;
+            if (is_packed(data, size)) {
+                if (!unpack(data, size, plain)) {
+                    continue;
+                }
+                data = plain.data();
+                size = plain.size();
+            }
+            if (text.add_face_memory(data, size) >= 0) {
+                ++loaded;
+                continue;
+            }
+        }
+        if (load_font_file(text, std::string("fonts/") + packed_name) ||
+            load_font_file(text, std::string("fonts/") + file)) {
+            ++loaded;
+            continue;
+        }
+        if (std::strlen(AETHERUI_FONT_DIR) > 0) {
+            const std::string dir = AETHERUI_FONT_DIR;
+            if (load_font_file(text, dir + "/" + packed_name) ||
+                load_font_file(text, dir + "/" + file)) {
+                ++loaded;
+            }
+        }
+    }
+    return loaded;
 }
 
 }  // namespace aether

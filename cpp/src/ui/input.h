@@ -28,7 +28,9 @@ struct Event {
         /// 系统深浅色切换（Windows 个性化 / Linux portal / macOS 外观）。
         SystemTheme,
         /// 窗口最大化状态变化（窗口按钮之外的途径，如系统贴边吸附）。
-        WindowState
+        WindowState,
+        /// 窗口被遮挡后重新露出等需要整窗重绘的场合（界面层通常忽略，只用来触发一帧）。
+        Expose
     };
 
     Type type = Type::None;
@@ -58,6 +60,13 @@ public:
     virtual void toggle_maximize() {}
     virtual bool maximized() const { return false; }
     virtual void begin_drag() {}
+    /// 声明标题栏可拖动区域（Wayland 交给合成器做 move，其它平台忽略）。
+    virtual void set_drag_area(float x, float y, float w, float h) {
+        (void)x;
+        (void)y;
+        (void)w;
+        (void)h;
+    }
     virtual void set_text_input_area(float x, float y, float w, float h) {
         (void)x;
         (void)y;

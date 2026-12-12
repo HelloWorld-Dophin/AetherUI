@@ -5,7 +5,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <string>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -13,7 +12,6 @@
 #include "app/app.h"
 #include "app/gallery.h"
 #include "gfx/surface.h"
-#include "platform/embedded.h"
 #include "text/font.h"
 
 namespace {
@@ -23,30 +21,6 @@ namespace {
 /// （"SPARKLE"）或 SVG 文件（"sparkle.svg"）。
 constexpr const char* kAppTitle = "AetherUI Gallery";
 constexpr const char* kAppIcon = "AETHERUI";
-
-std::vector<std::string> font_search_dirs() {
-    std::vector<std::string> dirs;
-    const std::string base = aether::executable_dir();
-    const char* suffixes[] = {"assets/fonts/", "../assets/fonts/", "../../assets/fonts/",
-                              "../../../assets/fonts/"};
-    for (const char* suffix : suffixes) {
-        dirs.push_back(base + suffix);
-    }
-    dirs.emplace_back("assets/fonts/");
-    dirs.emplace_back(AETHERUI_FONT_DIR "/");
-    return dirs;
-}
-
-std::string find_font(const std::vector<std::string>& dirs, const char* file) {
-    for (const std::string& dir : dirs) {
-        const std::string path = dir + file;
-        if (FILE* probe = std::fopen(path.c_str(), "rb")) {
-            std::fclose(probe);
-            return path;
-        }
-    }
-    return std::string();
-}
 
 bool write_ppm(const char* path, const aether::Surface& surface) {
     FILE* file = std::fopen(path, "wb");
@@ -114,30 +88,9 @@ aether::Page page_from_name(const char* name) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // 字体栈由库自己找：内嵌资源 → assets/fonts → 编译期字体目录。
     aether::TextRenderer text;
-    if (!text.init()) {
-        std::fprintf(stderr, "FreeType init failed\n");
-        return 1;
-    }
-
-    const std::vector<std::string> dirs = font_search_dirs();
-    const char* font_files[] = {"SarasaUiSC-Regular.ttf", "SarasaUiSC-Light.ttf",
-                                "SarasaUiSC-SemiBold.ttf", "NotoSansSymbols2-Regular.ttf",
-                                "NotoEmoji-Regular.ttf"};
-    for (const char* file : font_files) {
-        // 单文件 exe 优先用编进资源的字体，其次才查磁盘。
-        aether::EmbeddedAsset embedded;
-        if (aether::embedded_asset(file, embedded)) {
-            if (text.add_face_memory(embedded.data, embedded.size) >= 0) {
-                continue;
-            }
-        }
-        const std::string path = find_font(dirs, file);
-        if (path.empty() || text.add_face(path.c_str()) < 0) {
-            std::fprintf(stderr, "font load failed: %s\n", file);
-        }
-    }
-    if (text.face_count() == 0) {
+    if (aether::load_bundled_fonts(text) == 0) {
         std::fprintf(stderr, "no usable font, aborting\n");
         return 1;
     }
@@ -179,9 +132,8 @@ int main(int argc, char** argv) {
 
     // 标题与图标只从 App 取，标题栏自绘 logo 与任务栏图标同源。
     aether::Gallery gallery(text, app.title(), app.icon());
+    // attach 会把窗口探测到的系统深浅同步给界面，不用再手动喂一次。
     gallery.attach(app.window());
-    // 启动时跟随系统深浅（窗口控件已按平台探测：Windows 个性化 / Linux portal）。
-    gallery.set_theme_mode(app.window().system_dark());
 
     app.on_event = [&gallery](const aether::Event& event, aether::Window& window, double now) {
         gallery.handle_event(event, window, now);
@@ -193,5 +145,5 @@ int main(int argc, char** argv) {
         // 窗口外沿边框跟随主题：颜色由界面层给，绘制与裁剪由窗口控件完成。
         window.set_border_color(gallery.window_border_color());
     };
-    return app.run();
+    return app.exec();
 }

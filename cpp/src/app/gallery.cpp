@@ -95,11 +95,20 @@ Gallery::Gallery(TextRenderer& text, const std::string& title, const AppIcon& ic
     : text_(text) {
     themes_.set_system_dark(true);
     build_widgets();
-    // 更新日志先显示内置条目，后台线程去仓库拉一份最新的换上来。
-    changelog_feed_.start();
     title_bar_.title = title;
     title_bar_.icon = icon;
+
+    // 浮层（下拉面板）挂到库级宿主上：只注册一次，面板没展开时既不可见也不吃事件。
+    for (Dropdown& dropdown : dropdowns_) {
+        overlay_host().add(dropdown);
+    }
+    for (Dropdown& dropdown : placement_dropdowns_) {
+        overlay_host().add(dropdown);
+    }
+    overlay_host().add(theme_dropdown_);
 }
+
+Gallery::~Gallery() { overlay_host().clear(); }
 
 void Gallery::build_widgets() {
     icon_home_ = icons::index_of("HOME");
@@ -444,7 +453,9 @@ void Gallery::build_widgets() {
     theme_dropdown_.placement = PanelPlacement::Below;
     theme_dropdown_.width = 0.0f;
     theme_dropdown_.on_select = [this](int index) {
-        themes_.set_system_dark(host_.system_dark());
+        if (host_ != nullptr) {
+            themes_.set_system_dark(host_->system_dark());
+        }
         themes_.set_preference(index);
         theme_dropdown_.selected = themes_.preference();
     };
@@ -526,32 +537,13 @@ void Gallery::build_widgets() {
     changelog_ = builtin_changelog();
     apply_changelog(changelog_.entries);
 
-    // 关于页：检查更新（按钮 + 右侧结果，初始显示当前版本）。
-    update_check_.label = "检查更新";
-    update_check_.on_click = [this] {
-        checking_update_ = true;
-        update_result_.text = "正在检查更新…";
-        if (!changelog_feed_.start()) {
-            // 没有可用的 HTTP 客户端：直接用已有数据比对。
-            finish_update_check();
-        }
+    // 关于页：检查更新由扩展控件自己做（后台拉取 + 版本比对 + 状态显示）。
+    update_card_.current_version = app_version();
+    update_card_.on_changelog = [this](const Changelog& log) {
+        changelog_ = log;
+        apply_changelog(log.entries);
     };
-    update_result_.style = TextStyle::Caption;
-    update_result_.role = TextRole::Secondary;
-    update_result_.text = std::string("当前版本 ") + app_version();
-}
-
-void Gallery::finish_update_check() {
-    checking_update_ = false;
-    if (changelog_.latest.empty()) {
-        update_result_.text = "无法检查更新";
-        return;
-    }
-    // 只比对版本号：远端的 latest 比当前新就提示更新。
-    update_result_.text = version_is_newer(changelog_.latest, app_version())
-                              ? "发现新版本 " + changelog_.latest + "（当前 " +
-                                    app_version() + "）"
-                              : std::string("已是最新版本 ") + app_version();
+    update_card_.start();
 }
 
 void Gallery::apply_changelog(const std::vector<ChangelogEntry>& entries) {
@@ -693,13 +685,6 @@ void Gallery::layout(double now) {
                                    56.0f, 240.0f) *
                         s;
     title_bar_.layout(0.0f, 0.0f, width_, s);
-    if (window_ != nullptr) {
-        // Wayland 由合成器接管拖动：可拖动区域 = 标题栏去掉右侧三个窗口按钮的部分。
-        const float drag_right = std::min(title_bar_.bar.right(), title_bar_.btn_minimize.x);
-        window_->set_drag_area(title_bar_.bar.x, title_bar_.bar.y,
-                               std::max(drag_right - title_bar_.bar.x, 0.0f),
-                               title_bar_.bar.h);
-    }
     nav_.layout(0.0f, title_bar_.bar.h, nav_w, height_ - title_bar_.bar.h, s);
 
     const float view_top = title_bar_.bar.h;
@@ -791,18 +776,6 @@ void Gallery::layout(double now) {
     } else {
         page_scroll_.bar.set_value(0.0);
     }
-
-    // 参与事件的下拉面板只包含当前页可见的那几个。
-    dropdowns_group_.clear();
-    if (page_ == Page::Dropdown) {
-        for (Dropdown& dropdown : dropdowns_) {
-            dropdowns_group_.add(dropdown);
-        }
-        for (Dropdown& dropdown : placement_dropdowns_) {
-            dropdowns_group_.add(dropdown);
-        }
-    }
-    dropdowns_group_.add(theme_dropdown_);
 }
 
 float Gallery::layout_home(float top, float s) {
@@ -1222,21 +1195,12 @@ float Gallery::layout_about(float top, float s) {
     note_.role = TextRole::Tertiary;
     note_.wrap = false;
 
-    // 检查更新：按钮 + 右侧结果（横向堆叠，垂直居中）。
+    // 检查更新：扩展控件自己排按钮 + 状态文字（整行宽，按钮靠右）。
     const float check_y = about_os_value_.rect.bottom() + kRowGap * s;
-    update_check_.measure(text_, theme, s);
-    HStack check_row;
-    check_row.reset(Rect{page_x_, check_y, content_w_, update_check_.rect.h}, kRowGap * s,
-                    AlignY::Center);
-    const Rect check_button = check_row.next(update_check_.rect.w, update_check_.rect.h);
-    const Rect check_text = check_row.next(0.0f, theme.caption.line_height * s);
-    update_check_.place(check_button.x, check_y);
-    update_result_.layout(text_, theme, s, check_text.x, check_y, 0.0f);
-    update_result_.rect.y += (update_check_.rect.h - update_result_.rect.h) * 0.5f;
+    update_card_.place(text_, theme, page_x_, check_y, content_w_, s);
 
     // 更新日志：标题 + 每行版本号与说明。
-    float y = std::max(update_check_.rect.bottom(), update_result_.rect.bottom()) +
-              kSectionGap * s;
+    float y = update_card_.bounds.bottom() + kSectionGap * s;
     changelog_caption_.layout(text_, theme, s, page_x_, y, 0.0f);
     y = changelog_caption_.rect.bottom() + kRowGap * s;
     for (size_t i = 0; i < changelog_version_.size(); ++i) {
@@ -1252,19 +1216,10 @@ float Gallery::layout_about(float top, float s) {
 
 // ---------------------------------------------------------------- 绘制
 void Gallery::draw(Surface& surface, double now) {
-    // 后台线程只负责网络，替换标签 / 更新提示都在主线程做。
+    now_ = now;
+    // 后台线程只负责网络；扩展控件把结果应用进来，这里只管刷新日志标签。
     Changelog remote;
-    const ChangelogFeed::Status status = changelog_feed_.poll(remote);
-    if (status == ChangelogFeed::Status::Ready) {
-        changelog_ = remote;
-        apply_changelog(changelog_.entries);
-        if (checking_update_) {
-            finish_update_check();
-        }
-    } else if (status == ChangelogFeed::Status::Failed && checking_update_) {
-        checking_update_ = false;
-        update_result_.text = "检查失败，请检查网络";
-    }
+    update_card_.update(remote);
     layout(now);
 
     Painter painter(surface);
@@ -1287,7 +1242,6 @@ void Gallery::draw(Surface& surface, double now) {
         draw_page(ctx);
         page_scroll_.end_clip(ctx, page_clip);
     }
-    dropdowns_group_.draw_panels(ctx);
     if (page_ != Page::Icons) {
         page_scroll_.draw_bar(ctx);
     }
@@ -1302,6 +1256,9 @@ void Gallery::draw(Surface& surface, double now) {
     painter.set_clip(cover(content_area));
     theme_dropdown_.draw_field(ctx);
     painter.set_clip(saved);
+
+    // 浮层（下拉面板等）最后画：裁剪放开到整窗，可以溢出内容区与导航。
+    overlay_host().draw(ctx);
 }
 
 void Gallery::draw_page(const Context& ctx) {
@@ -1399,8 +1356,7 @@ void Gallery::draw_page(const Context& ctx) {
             paragraph_.draw(ctx);
             about_os_caption_.draw(ctx);
             about_os_value_.draw(ctx);
-            update_check_.draw(ctx);
-            update_result_.draw(ctx);
+            update_card_.draw(ctx);
             changelog_caption_.draw(ctx);
             for (size_t i = 0; i < changelog_version_.size(); ++i) {
                 changelog_version_[i].draw(ctx);
@@ -1522,8 +1478,8 @@ std::string Gallery::page_caption() const {
 // ---------------------------------------------------------------- 事件
 void Gallery::handle_event(const Event& event, Window& window, double now) {
     now_ = now;
-    host_.bind(&window);
-    const UiContext ui{text_, themes_.theme(), scale_, now, themes_.dark(), &host_};
+    host_ = &window;  // 窗口本身就是控件宿主（窗口操作 / 拖动 / 输入法锚点）
+    const UiContext ui{text_, themes_.theme(), scale_, now, themes_.dark(), host_};
 
     switch (event.type) {
         case Event::Type::Resize:
@@ -1543,15 +1499,21 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
             break;
     }
 
+    // 浮层优先：命中面板时独占事件；点在空白处则顺手收起，事件继续往下传。
+    if (overlay_host().handle_event(event, ui)) {
+        return;
+    }
     if (title_bar_.handle_event(event, ui)) {
         return;
     }
     if (event.type == Event::Type::KeyDown && event.key == SDLK_ESCAPE) {
-        window.request_close();
+        // Esc 先收浮层，没有浮层才关窗口。
+        if (!overlay_host().dismiss_all(now, ui.theme)) {
+            window.request_close();
+        }
         return;
     }
     nav_.handle_event(event, ui);
-    dropdowns_group_.handle_event(event, ui);
 
     if (event.type == Event::Type::MouseDown) {
         focus_.press(event);
@@ -1606,7 +1568,7 @@ void Gallery::handle_event(const Event& event, Window& window, double now) {
                 icons_view_.handle_event(event, ui);
                 break;
             case Page::About:
-                update_check_.handle_event(event, ui);
+                update_card_.handle_event(event, ui);
                 break;
             default:
                 break;

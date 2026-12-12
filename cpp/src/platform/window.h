@@ -7,7 +7,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "gfx/geometry.h"
 #include "gfx/surface.h"
@@ -22,7 +24,7 @@ struct SDL_Cursor;
 
 namespace aether {
 
-class Window {
+class Window : public WidgetHost {
 public:
     Window();
     ~Window();
@@ -32,16 +34,31 @@ public:
 
     bool create(const char* title, int width, int height);
     void destroy();
+    /// 改窗口标题（无边框窗口下只有任务栏 / Alt-Tab 会看到）。
+    void set_title(const char* title);
+    /// 改窗口内容尺寸（逻辑点）。
+    void set_size(int width, int height);
+    /// 是否允许用户拖边缘拉伸窗口；关闭后八向拉伸与光标一并失效。
+    void set_resizable(bool value);
+    bool resizable() const { return resizable_; }
+    /// 最小内容尺寸（逻辑点），防止拖到不可用大小。
+    void set_min_size(int width, int height);
     /// 把窗口显示出来。创建时窗口保持隐藏，等图标等初始状态就绪后再上屏，
     /// 这样 X11 任务栏不会先建条目再因图标变化重建一次。
     void show();
 
-    /// 取本帧可写的像素缓冲（直接指向窗口表面，常见平台下零拷贝）。
+    /// 取本帧可写的像素缓冲。不透明的软件表面上它指向跨帧保留的离屏帧缓冲，
+    /// 结束时只把与上一帧不同的矩形贴到窗口，调用方无需关心。
     Surface begin_frame();
     void end_frame();
 
     /// 取一个事件；返回 false 表示队列已空。
     bool poll(Event& out);
+    /// 空闲时阻塞等待：有事件或超时后返回，事件留在队列里由下一轮 `poll` 取。
+    /// 界面没有动画时用它代替 60fps 空转，CPU 占用会降到接近 0。
+    void wait_event(int timeout_ms);
+    /// 打断 `wait_event`：从任意线程投递一个空事件（供 `App::post` 唤醒主循环）。
+    void wake();
 
     /// 逻辑点 → 物理像素的缩放系数（高 DPI 下为 1.25 / 1.5 / 2 等）。
     float pixel_scale();
@@ -96,8 +113,8 @@ private:
     /// AETHERUI_LOG=1 时把后端信息打到 stderr，方便排查平台差异。
     void log_backend() const;
     /// 沿窗口外沿描一圈圆角边框（内容画完之后、圆角蒙版之前）。
-    void draw_border(Surface& frame) const;
-    void apply_corner_alpha(Surface& frame, bool has_alpha) const;
+    void draw_border(Surface& frame, Recti area) const;
+    void apply_corner_alpha(Surface& frame, bool has_alpha, Recti area) const;
     float corner_radius_px() const;
     /// X11 专用：把圆角矩形作为窗口可视区域（二值裁剪，硬边）。
     void refresh_window_shape();
@@ -129,6 +146,14 @@ private:
 
     SDL_Window* window_ = nullptr;
     SDL_Surface* own_surface_ = nullptr;
+    bool ensure_cache(int width, int height);
+    /// 跨帧保留的帧缓冲与「上次提交的内容」：软件表面上先画进前者，结束时按像素差异
+    /// 只把变化的矩形经后者比对出来再贴到窗口（分层窗口不支持子矩形提交，不启用）。
+    std::vector<uint32_t> cache_pixels_;
+    std::vector<uint32_t> shown_pixels_;
+    int cache_w_ = 0;
+    int cache_h_ = 0;
+    bool cache_full_ = true;
     float scale_ = 1.0f;
     Distro distro_ = Distro::Other;
     Present present_ = Present::Surface;
@@ -142,7 +167,8 @@ private:
 
     bool dragging_ = false;
     bool resizing_ = false;
-    int resize_edges_ = 0;
+    /// 是否允许用户拖边缘拉伸（关闭后 `edge_at` 一律返回 0）。
+    bool resizable_ = true;    int resize_edges_ = 0;
     float drag_mouse_x_ = 0.0f;
     float drag_mouse_y_ = 0.0f;
     int frame_x_ = 0;

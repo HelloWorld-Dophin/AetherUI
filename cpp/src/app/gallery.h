@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "app/changelog.h"
+#include "ui/changelog.h"
 #include "gfx/surface.h"
 #include "platform/window.h"
 #include "text/font.h"
@@ -25,6 +25,7 @@
 #include "ui/label.h"
 #include "ui/navigation.h"
 #include "ui/number_box.h"
+#include "ui/overlay.h"
 #include "ui/progress_bar.h"
 #include "ui/radio_button.h"
 #include "ui/scroll_view.h"
@@ -33,6 +34,7 @@
 #include "ui/theme_manager.h"
 #include "ui/title_bar.h"
 #include "ui/toggle_switch.h"
+#include "ui/update_card.h"
 
 namespace aether {
 
@@ -55,12 +57,20 @@ enum class Page {
 
 class Gallery {
 public:
-    /// `title` 与 `icon` 由 App 统一给出（与窗口标题 / 任务栏图标同源）。
+    /// `title` 与 `icon` 由 App 统一给出（与窗口标题 / 任务栏图标同源）；
+    /// 运行时改标题 / 图标走 `App::set_title` / `App::set_icon`，标题栏会自己跟上。
     Gallery(TextRenderer& text, const std::string& title, const AppIcon& icon);
+    /// 注销挂到库级浮层宿主上的下拉面板，避免宿主留下悬垂指针。
+    ~Gallery();
 
     void set_viewport(float width, float height, float scale);
-    /// 绑定窗口：布局时把标题栏的可拖动区域告诉窗口（Wayland 由合成器拖动窗口）。
-    void attach(Window& window) { window_ = &window; }
+    /// 绑定窗口：布局时把标题栏的可拖动区域告诉窗口（Wayland 由合成器拖动窗口）；
+    /// 同时把窗口探测到的系统深浅同步给主题，调用方不必再手动喂一次。
+    void attach(Window& window) {
+        window_ = &window;
+        host_ = &window;  // 窗口即宿主：窗口操作 / 拖动 / 输入法锚点都由它实现
+        themes_.set_system_dark(window.system_dark());
+    }
     void set_page(Page page, double now);
     Page page() const { return page_; }
 
@@ -78,48 +88,6 @@ public:
     void debug_open(const std::string& which, double now);
 
 private:
-    /// 把控件的宿主请求转给窗口。
-    class Host : public WidgetHost {
-    public:
-        void bind(Window* window) { window_ = window; }
-
-        void request_close() override {
-            if (window_ != nullptr) {
-                window_->request_close();
-            }
-        }
-        void minimize() override {
-            if (window_ != nullptr) {
-                window_->minimize();
-            }
-        }
-        void toggle_maximize() override {
-            if (window_ != nullptr) {
-                window_->toggle_maximize();
-            }
-        }
-        bool maximized() const override { return window_ != nullptr && window_->maximized(); }
-        void begin_drag() override {
-            if (window_ != nullptr) {
-                window_->begin_drag();
-            }
-        }
-        void set_text_input_area(float x, float y, float w, float h) override {
-            if (window_ != nullptr) {
-                window_->set_text_input_area(x, y, w, h);
-            }
-        }
-        void clear_text_input_area() override {
-            if (window_ != nullptr) {
-                window_->clear_text_input_area();
-            }
-        }
-        bool system_dark() const override { return window_ == nullptr || window_->system_dark(); }
-
-    private:
-        Window* window_ = nullptr;
-    };
-
     void build_widgets();
     /// 用给定条目重建关于页的更新日志标签（内置条目 / 远端拉取到的条目都走这里）。
     void apply_changelog(const std::vector<ChangelogEntry>& entries);
@@ -159,11 +127,11 @@ private:
 
     TextRenderer& text_;
     ThemeManager themes_;
-    Host host_;
+    /// 窗口即宿主：窗口操作 / 拖动 / 输入法锚点都由 `Window` 直接实现。
+    WidgetHost* host_ = nullptr;
     /// 只用于把标题栏拖动区域同步给窗口，不参与事件分发。
     Window* window_ = nullptr;
     FocusManager focus_;
-    DropdownGroup dropdowns_group_;
 
     float width_ = 1120.0f;
     float height_ = 720.0f;
@@ -235,13 +203,9 @@ private:
     Label changelog_caption_;
     std::vector<Label> changelog_version_;
     std::vector<Label> changelog_summary_;
-    /// 启动时在后台拉取远端 changelog.json，到了就替换上面的标签。
-    ChangelogFeed changelog_feed_;
-    /// 关于页「检查更新」：按钮 + 右侧结果文字，以及当前的日志数据（内置或远端）。
-    Button update_check_;
-    Label update_result_;
+    /// 关于页「检查更新」：扩展控件自己负责拉取、比对与状态显示。
+    UpdateCard update_card_;
     Changelog changelog_;
-    bool checking_update_ = false;
 
     int button_clicks_ = 0;
     int copied_icon_ = -1;
