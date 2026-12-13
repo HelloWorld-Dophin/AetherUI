@@ -316,6 +316,17 @@ jobs:
           GITEE_REPO: kelvinxi/AetherUI
         shell: bash
         run: |
-          git push "https://kelvinxi:${GITEE_TOKEN}@gitee.com/${GITEE_REPO}.git" \
-            HEAD:refs/heads/main --tags
+          # 跨 job 取不到 release 那个 job 的步骤输出，这里按同样规则重算一次 tag。
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            V="${{ inputs.version }}"
+            V="${V#v}"
+            V="${V%%+*}"
+            TAG="v${V}"
+          fi
+          REMOTE="https://kelvinxi:${GITEE_TOKEN}@gitee.com/${GITEE_REPO}.git"
+          git push "$REMOTE" HEAD:refs/heads/main
+          # tag 可能已由 Gitee 发行版接口基于 main 建好，重复推送会冲突，失败不算错。
+          git push "$REMOTE" "refs/tags/${TAG}" || echo "tag 已存在，跳过"
           echo "已同步到 https://gitee.com/${GITEE_REPO}"
