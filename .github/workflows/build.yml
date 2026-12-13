@@ -258,3 +258,64 @@ jobs:
           files: dist/*
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+      - name: 同步到 Gitee 发行版
+        # 仓库镜像只同步代码，不搬 Releases；这里用 OpenAPI 主动发一份，国内才下得动。
+        # 需要仓库 Secret：GITEE_TOKEN（Gitee 私人令牌，勾 projects 权限）。
+        if: ${{ secrets.GITEE_TOKEN != '' }}
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_REPO: kelvinxi/AetherUI
+          TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          API="https://gitee.com/api/v5/repos/${GITEE_REPO}"
+          # 同名发行版先删掉（连附件），保证重跑幂等。
+          OLD=$(curl -s "${API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty')
+          if [ -n "$OLD" ] && [ "$OLD" != "null" ]; then
+            curl -s -X DELETE "${API}/releases/${OLD}?access_token=${GITEE_TOKEN}" >/dev/null
+            echo "已删除旧的 Gitee 发行版：${OLD}"
+          fi
+          BODY="详细更新内容见 https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          RELEASE_ID=$(curl -s -X POST "${API}/releases" \
+            -H "Content-Type: application/json" \
+            -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"${TAG}\",\"body\":\"${BODY}\",\"target_commitish\":\"main\"}" \
+            | jq -r '.id // empty')
+          if [ -z "$RELEASE_ID" ] || [ "$RELEASE_ID" = "null" ]; then
+            echo "创建 Gitee 发行版失败"
+            exit 1
+          fi
+          echo "Gitee 发行版 id=${RELEASE_ID}"
+          for f in dist/*; do
+            [ -f "$f" ] || continue
+            URL=$(curl -s -X POST "${API}/releases/${RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_TOKEN}" \
+              -F "file=@${f}" | jq -r '.browser_download_url // empty')
+            if [ -z "$URL" ]; then
+              echo "上传失败：$f"
+              exit 1
+            fi
+            echo "已上传：$(basename "$f")"
+          done
+
+  gitee-mirror:
+    name: 同步代码到 Gitee
+    needs: [release]
+    # 手动运行勾了 publish，或推 tag 时，把 main 同步过去，保证 Gitee 上的
+    # changelog.json 与 GitHub 一致（应用读的是 Gitee 那份）。
+    if: github.ref_type == 'tag' || inputs.publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 推送 main
+        if: ${{ secrets.GITEE_TOKEN != '' }}
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_REPO: kelvinxi/AetherUI
+        shell: bash
+        run: |
+          git push "https://kelvinxi:${GITEE_TOKEN}@gitee.com/${GITEE_REPO}.git" \
+            HEAD:refs/heads/main --tags
+          echo "已同步到 https://gitee.com/${GITEE_REPO}"

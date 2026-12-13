@@ -21,6 +21,8 @@ struct UpdateCard : Widget {
     std::string current_version;
     /// 右侧按钮（默认文案「检查更新」，可替换样式）。
     Button button;
+    /// 「前往下载」按钮：只有发现新版本、且远端条目给了 `download` 地址时才出现。
+    Button download;
     /// 拿到远端日志 / 本地回退日志时回调（`Ready` 与启动时的内置条目都会触发）。
     std::function<void(const Changelog&)> on_changelog;
 
@@ -48,6 +50,7 @@ private:
 
     ChangelogFeed feed_;
     std::string status_;
+    std::string download_url_;
 };
 
 }  // namespace aether

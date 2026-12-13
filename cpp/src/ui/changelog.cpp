@@ -447,7 +447,8 @@ const Changelog& builtin_changelog() {
              "set_icon / set_size / set_resizable / set_min_size，窗口拖动、边框、图标全部收进库内。"
              "新增 app_identity（标题 / 图标 / 版本单一来源）与 UpdateCard 检查更新控件。"
              "字体改为 gzip 内嵌 + 运行时解压，Windows 单文件 exe 从 75MB 降到 40MB，"
-             "deb 数据量从 71.8MB 降到 36.4MB。空闲时停等事件不再空转，空闲 CPU 占用 0%。"},
+             "deb 数据量从 71.8MB 降到 36.4MB。空闲时停等事件不再空转，空闲 CPU 占用 0%。",
+             "https://gitee.com/kelvinxi/AetherUI/releases/tag/v0.1.7"},
             {"0.1.6", "2026-12-07",
              "新增 CheckBox 复选框（WinUI 3 风格，支持未选 / 勾选 / 不确定三态，勾选时填充强调色"
              "并对勾淡入）；新增整套布局接口（HStack / VStack 权重分配、FlowLayout 自动换行、"
@@ -509,6 +510,10 @@ bool parse_changelog(const std::string& json, Changelog& out) {
         const Json* notes = item.member("notes");
         if (notes != nullptr && notes->type == Json::Type::String) {
             entry.summary = notes->text;
+        }
+        const Json* download = item.member("download");
+        if (download != nullptr && download->type == Json::Type::String) {
+            entry.download = download->text;
         }
         parsed.entries.push_back(std::move(entry));
     }

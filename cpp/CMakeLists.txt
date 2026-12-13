@@ -112,6 +112,7 @@ add_executable(aetherui
     src/gfx/raster.cpp
     src/gfx/painter.cpp
     src/platform/http.cpp
+    src/platform/open_url.cpp
     src/platform/window.cpp
     src/platform/wayland_surface.cpp
     src/platform/distro.cpp

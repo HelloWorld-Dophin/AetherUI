@@ -16,6 +16,8 @@ struct ChangelogEntry {
     std::string version;
     std::string date;
     std::string summary;
+    /// 该版本的下载页（Gitee 发行版）；留空表示没有可跳转的地址。
+    std::string download;
 };
 
 /// 远端 changelog.json 的内容：最新版本号 + 全部条目。

@@ -183,6 +183,11 @@ ARM64 / arm64），arm64 deb 跑在 `ubuntu-24.04-arm` 原生 ARM 运行器上�
 （`cpp/third_party` 不入库，lunasvg 随仓库带）→ 编译 → 冒烟测试（`SDL_VIDEODRIVER=offscreen`
 离屏渲染一帧）→ 打包。
 
+发布时还会同步一份到 Gitee（`kelvinxi/AetherUI`）。Gitee 的「仓库镜像」只同步代码、不搬
+Releases，所以工作流另外用 OpenAPI 建一次发行版并把全部附件传过去，应用里「检查更新 →
+前往下载」跳的就是 Gitee 上的地址。需要在 **Settings → Secrets and variables → Actions**
+配置 `GITEE_TOKEN`（Gitee 私人令牌，勾 `projects` 权限）；没配这两个步骤会自动跳过，只发 GitHub。
+
 Linux 上 `libcurl` 只在运行期用 `dlopen("libcurl.so.4")` 加载系统自带的那个，
 所以 deb 的依赖只有 `libc6 / libstdc++6 / libgcc-s1`（deepin 25 上不会报 `libcurl4t64` 缺失）。
 
