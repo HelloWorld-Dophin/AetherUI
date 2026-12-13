@@ -157,11 +157,11 @@ bool Dropdown::handle_event(const Event& event, const UiContext& ui) {
 }
 
 bool Dropdown::overlay_hits(float x, float y, const Theme& theme, float s) const {
-    if (!open) {
-        return false;
+    // 闭合框任何时候都要算命中：浮层宿主先接管事件，点它才能切换展开 / 收起。
+    if (field.contains(x, y)) {
+        return true;
     }
-    // 闭合框也算浮层的一部分：点它就收起别的面板、切换自己。
-    return field.contains(x, y) || panel_rect(theme, s).contains(x, y);
+    return open && panel_rect(theme, s).contains(x, y);
 }
 
 bool Dropdown::overlay_event(const Event& event, const UiContext& ui) {

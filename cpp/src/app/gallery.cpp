@@ -668,11 +668,19 @@ void Gallery::close_panels(double now) {
     const Theme& theme = themes_.theme();
     for (Dropdown& dropdown : dropdowns_) {
         dropdown.close(now, theme);
+        // 切页后旧坐标不该再参与浮层命中（否则点到别处会弹出看不见的面板），
+        // 下一帧布局会按当前页重新赋值。
+        dropdown.field.w = 0.0f;
+        dropdown.field.h = 0.0f;
     }
     for (Dropdown& dropdown : placement_dropdowns_) {
         dropdown.close(now, theme);
+        dropdown.field.w = 0.0f;
+        dropdown.field.h = 0.0f;
     }
     theme_dropdown_.close(now, theme);
+    theme_dropdown_.field.w = 0.0f;
+    theme_dropdown_.field.h = 0.0f;
 }
 
 // ---------------------------------------------------------------- 布局

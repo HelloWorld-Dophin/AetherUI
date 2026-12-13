@@ -28,10 +28,10 @@ bool OverlayHost::handle_event(const Event& event, const UiContext& ui) {
     }
 
     // 后加入的在上层：从最上面往下找，命中就交给它，同时收起其余浮层。
+    // 这里不能先看 overlay_visible：展开中的下拉框面板不可见，但它的闭合框要能点开。
     for (auto it = items_.rbegin(); it != items_.rend(); ++it) {
         Overlay& target = **it;
-        if (!target.overlay_visible(ui.now) ||
-            !target.overlay_hits(event.x, event.y, ui.theme, ui.s)) {
+        if (!target.overlay_hits(event.x, event.y, ui.theme, ui.s)) {
             continue;
         }
         for (Overlay* other : items_) {

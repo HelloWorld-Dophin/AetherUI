@@ -104,6 +104,34 @@ foreach ($f in $files) {
 if ($failed -gt 0) {
     throw "$failed 个附件上传失败"
 }
+
+# ---------------------------------------------------------------- 5. 同步 changelog.json
+# CI 不再往 Gitee 推代码，应用读的那份更新日志由这里补上，否则「检查更新」会停在旧版本。
+$changelogPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'changelog.json'
+if (Test-Path $changelogPath) {
+    Write-Host '同步 changelog.json'
+    $bytes = [IO.File]::ReadAllBytes($changelogPath)
+    $meta = curl.exe -s "$api/contents/changelog.json?access_token=$token" | ConvertFrom-Json
+    if ($null -ne $meta.sha) {
+        $payload = @{
+            access_token = $token
+            content      = [Convert]::ToBase64String($bytes)
+            sha          = $meta.sha
+            message      = "docs: update changelog $tag"
+        } | ConvertTo-Json -Compress
+        $tmp = Join-Path $env:TEMP "gitee-changelog-$tag.json"
+        Set-Content -Path $tmp -Value $payload -Encoding ascii
+        $result = curl.exe -s -X PUT "$api/contents/changelog.json" `
+            -H 'Content-Type: application/json' --data-binary "@$tmp" | ConvertFrom-Json
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+        if ($null -eq $result.content.sha) {
+            Write-Host "  失败：$($result | ConvertTo-Json -Compress)"
+        } else {
+            Write-Host '  已更新'
+        }
+    }
+}
+
 Write-Host ''
 Write-Host "完成：https://gitee.com/$GiteeRepo/releases/tag/$tag"
 Write-Host "临时文件在 $dir（可删）"

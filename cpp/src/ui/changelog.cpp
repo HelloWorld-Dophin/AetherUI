@@ -435,8 +435,15 @@ bool version_is_newer(const std::string& latest, const std::string& current) {
 const Changelog& builtin_changelog() {
     // 最新的在前；远端拉不到时就用这一份。
     static const Changelog kBuiltin = {
-        "0.1.7",
+        "0.1.8",
         {
+            {"0.1.8", "2026-12-13",
+             "修复下拉框点不开：浮层宿主在派发点击前用「面板是否可见」做了过滤，而闭合状态"
+             "的下拉框本来就不可见，点击被整条跳过——可见性现在只管绘制。同时修掉切页后旧"
+             "坐标残留导致的误命中。发布流程调整：Actions 不再往 Gitee 推送（跨境传 40MB "
+             "附件会被限速到十几分钟传不完），发行版与 changelog.json 改由本机脚本 "
+             "packaging/publish-gitee.ps1 上传。",
+             "https://gitee.com/kelvinxi/AetherUI/releases/tag/v0.1.8"},
             {"0.1.7", "2026-12-12",
              "新增浮层体系（Overlay / OverlayHost）：下拉面板与右键菜单画在所有页面内容之上，"
              "不再被内容区或滚动视口裁剪，点空白 / Esc 统一收起。新增右键菜单控件与输入框右键"
@@ -447,7 +454,12 @@ const Changelog& builtin_changelog() {
              "set_icon / set_size / set_resizable / set_min_size，窗口拖动、边框、图标全部收进库内。"
              "新增 app_identity（标题 / 图标 / 版本单一来源）与 UpdateCard 检查更新控件。"
              "字体改为 gzip 内嵌 + 运行时解压，Windows 单文件 exe 从 75MB 降到 40MB，"
-             "deb 数据量从 71.8MB 降到 36.4MB。空闲时停等事件不再空转，空闲 CPU 占用 0%。",
+             "deb 数据量从 71.8MB 降到 36.4MB。空闲时停等事件不再空转，空闲 CPU 占用 0%。"
+             "修复下拉框无法展开：浮层宿主派发点击前先判断了「是否可见」，闭合状态的框被直接"
+             "跳过（可见性本来就只该管绘制），现在命中只看命中区；切页时同时清掉旧的闭合框"
+             "坐标，避免点到上一页的位置弹出面板。发布流程调整：Actions 不再同步 Gitee——"
+             "美国 runner 往 Gitee 传 40MB 单文件会被限速到十几分钟传不完，发行版附件与 "
+             "changelog.json 改由本机 packaging/publish-gitee.ps1 上传。",
              "https://gitee.com/kelvinxi/AetherUI/releases/tag/v0.1.7"},
             {"0.1.6", "2026-12-07",
              "新增 CheckBox 复选框（WinUI 3 风格，支持未选 / 勾选 / 不确定三态，勾选时填充强调色"

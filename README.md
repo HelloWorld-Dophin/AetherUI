@@ -183,20 +183,17 @@ ARM64 / arm64），arm64 deb 跑在 `ubuntu-24.04-arm` 原生 ARM 运行器上�
 （`cpp/third_party` 不入库，lunasvg 随仓库带）→ 编译 → 冒烟测试（`SDL_VIDEODRIVER=offscreen`
 离屏渲染一帧）→ 打包。
 
-发布时还会把 `main` 同步到 Gitee（`kelvinxi/AetherUI`）——应用读的 `changelog.json` 就是那边
-那份。需要在 **Settings → Secrets and variables → Actions** 配置 `GITEE_TOKEN`（Gitee 私人令牌，
-勾 `projects` 权限），没配就自动跳过。
-
-Gitee 的发行版附件**不由 CI 上传**：GitHub 的 runner 在美国，往 Gitee 传 40MB 的单文件会被
-限速到十几分钟都传不完一个。Release 出来后在本机跑一次（境内直连，几秒一个）：
+Gitee（`kelvinxi/AetherUI`）那边全部由本机脚本维护，CI 不再碰它：GitHub 的 runner 在美国，
+往 Gitee 传 40MB 的单文件会被限速到十几分钟都传不完一个。Release 出来后在本机跑：
 
 ```powershell
 $env:GITEE_TOKEN = '你的 Gitee 私人令牌'
-powershell -ExecutionPolicy Bypass -File packaging\publish-gitee.ps1 -Version 0.1.7
+powershell -ExecutionPolicy Bypass -File packaging\publish-gitee.ps1 -Version 0.1.7 -LocalDir "D:\AetherUI发布包\0.1.7"
 ```
 
-脚本会从 GitHub 拉齐产物、重建 Gitee 同名发行版并逐个上传附件，应用里「检查更新 → 前往下载」
-跳的就是它。
+`-LocalDir` 直接用已经下好的产物目录（国内直连 GitHub 只有几十 KB/s）；不传则从 GitHub 拉。
+脚本会重建 Gitee 同名发行版、上传全部附件，并更新 Gitee 上的 `changelog.json`——应用
+「检查更新」读的就是那份。
 
 Linux 上 `libcurl` 只在运行期用 `dlopen("libcurl.so.4")` 加载系统自带的那个，
 所以 deb 的依赖只有 `libc6 / libstdc++6 / libgcc-s1`（deepin 25 上不会报 `libcurl4t64` 缺失）。
