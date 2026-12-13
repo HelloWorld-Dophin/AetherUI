@@ -261,14 +261,18 @@ jobs:
 
       - name: 同步到 Gitee 发行版
         # 仓库镜像只同步代码，不搬 Releases；这里用 OpenAPI 主动发一份，国内才下得动。
-        # 需要仓库 Secret：GITEE_TOKEN（Gitee 私人令牌，勾 projects 权限）。
-        if: ${{ secrets.GITEE_TOKEN != '' }}
+        # 需要仓库 Secret：GITEE_TOKEN（Gitee 私人令牌，勾 projects 权限）；没配就自动跳过。
+        # 注意：`if:` 里不能引用 secrets（会让整份工作流校验失败），只能在脚本里判空。
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GITEE_REPO: kelvinxi/AetherUI
           TAG: ${{ steps.meta.outputs.tag }}
         shell: bash
         run: |
+          if [ -z "$GITEE_TOKEN" ]; then
+            echo "未配置 GITEE_TOKEN，跳过 Gitee 发布"
+            exit 0
+          fi
           API="https://gitee.com/api/v5/repos/${GITEE_REPO}"
           # 同名发行版先删掉（连附件），保证重跑幂等。
           OLD=$(curl -s "${API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty')
@@ -310,12 +314,15 @@ jobs:
         with:
           fetch-depth: 0
       - name: 推送 main
-        if: ${{ secrets.GITEE_TOKEN != '' }}
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GITEE_REPO: kelvinxi/AetherUI
         shell: bash
         run: |
+          if [ -z "$GITEE_TOKEN" ]; then
+            echo "未配置 GITEE_TOKEN，跳过代码同步"
+            exit 0
+          fi
           # 跨 job 取不到 release 那个 job 的步骤输出，这里按同样规则重算一次 tag。
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
