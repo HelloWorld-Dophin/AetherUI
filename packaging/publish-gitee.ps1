@@ -10,6 +10,8 @@
 
 param(
     [Parameter(Mandatory = $true)][string]$Version,
+    # 已经手动下好产物时传这个目录，跳过 GitHub 下载（国内直连 GitHub 只有几十 KB/s）。
+    [string]$LocalDir = '',
     [string]$Repo = 'HelloWorld-Dophin/AetherUI',
     [string]$GiteeRepo = 'kelvinxi/AetherUI'
 )
@@ -25,27 +27,40 @@ $tag = if ($Version.StartsWith('v')) { $Version } else { "v$Version" }
 $github = "https://github.com/$Repo/releases/tag/$tag"
 $api = "https://gitee.com/api/v5/repos/$GiteeRepo"
 
-# ---------------------------------------------------------------- 1. 拉资产清单
-Write-Host "查询 GitHub Release: $tag"
-$headers = @{ 'User-Agent' = 'aetherui'; 'Accept' = 'application/vnd.github+json' }
-$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$tag" -Headers $headers
-$assets = @($rel.assets)
-if ($assets.Count -eq 0) {
-    throw "GitHub 上没有 $tag 的产物，先让 Actions 跑完"
-}
-
-# ---------------------------------------------------------------- 2. 下载到临时目录
-$dir = Join-Path $env:TEMP "aetherui-$tag"
-New-Item -ItemType Directory -Path $dir -Force | Out-Null
-foreach ($a in $assets) {
-    $dest = Join-Path $dir $a.name
-    if ((Test-Path $dest) -and ((Get-Item $dest).Length -eq $a.size)) {
-        Write-Host "已存在，跳过：$($a.name)"
-        continue
+# ---------------------------------------------------------------- 1. 收集产物
+if (-not [string]::IsNullOrWhiteSpace($LocalDir)) {
+    if (-not (Test-Path $LocalDir)) {
+        throw "目录不存在：$LocalDir"
     }
-    Write-Host "下载 $($a.name) ($([math]::Round($a.size / 1MB, 1))MB)"
-    curl.exe -L --retry 3 --retry-delay 2 -o "$dest" "$($a.browser_download_url)"
-    if (-not (Test-Path $dest)) { throw "下载失败：$($a.name)" }
+    $dir = (Resolve-Path $LocalDir).Path
+    $files = @(Get-ChildItem -Path $dir -File | Where-Object { $_.Extension -in '.exe', '.deb' })
+    if ($files.Count -eq 0) {
+        throw "目录里没有 .exe / .deb 产物：$dir"
+    }
+    Write-Host "使用本地目录：$dir（$($files.Count) 个文件）"
+} else {
+    Write-Host "查询 GitHub Release: $tag"
+    $headers = @{ 'User-Agent' = 'aetherui'; 'Accept' = 'application/vnd.github+json' }
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$tag" -Headers $headers
+    $assets = @($rel.assets)
+    if ($assets.Count -eq 0) {
+        throw "GitHub 上没有 $tag 的产物，先让 Actions 跑完"
+    }
+
+    # ------------------------------------------------------------ 2. 下载到临时目录
+    $dir = Join-Path $env:TEMP "aetherui-$tag"
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    foreach ($a in $assets) {
+        $dest = Join-Path $dir $a.name
+        if ((Test-Path $dest) -and ((Get-Item $dest).Length -eq $a.size)) {
+            Write-Host "已存在，跳过：$($a.name)"
+            continue
+        }
+        Write-Host "下载 $($a.name) ($([math]::Round($a.size / 1MB, 1))MB)"
+        curl.exe -L --retry 3 --retry-delay 2 -o "$dest" "$($a.browser_download_url)"
+        if (-not (Test-Path $dest)) { throw "下载失败：$($a.name)" }
+    }
+    $files = @(Get-ChildItem -Path $dir -File)
 }
 
 # ---------------------------------------------------------------- 3. 重建 Gitee 发行版
@@ -73,7 +88,7 @@ Write-Host "发行版 id=$releaseId"
 
 # ---------------------------------------------------------------- 4. 逐个上传附件
 $failed = 0
-foreach ($f in Get-ChildItem -Path $dir -File) {
+foreach ($f in $files) {
     Write-Host "上传 $($f.Name) ($([math]::Round($f.Length / 1MB, 1))MB)"
     $result = curl.exe -s -X POST "$api/releases/$releaseId/attach_files" `
         -F "access_token=$token" `
